@@ -27,6 +27,12 @@ def main():
         "ao-gi-no-surface-cache":{**extreme,"AO_NEAR_RECONSTRUCTION":"1","GI_HISTORY_MODE":"1","GI_EDGE_RECONSTRUCTION":"2","SURFACE_REUSE":"0"},
         "ao-visual-reference":{**extreme,"LW_DEFERRED_DIAGNOSTIC":"9"},
         "ao-visual-near":{**extreme,"LW_DEFERRED_DIAGNOSTIC":"9","AO_NEAR_RECONSTRUCTION":"1"},
+        "gi-path-full":{**extreme,"LW_DEFERRED_DIAGNOSTIC":"10"},
+        "gi-path-half":{**extreme,"LW_DEFERRED_DIAGNOSTIC":"10","GI_HISTORY_MODE":"1"},
+        "gi-path-support":{**extreme,"LW_DEFERRED_DIAGNOSTIC":"10","GI_HISTORY_MODE":"1","GI_EDGE_RECONSTRUCTION":"2","LOW_FREQ_CACHE":"0","APPROX_REUSE":"0"},
+        "gi-full-no-taa":{**extreme,"AA_MODE":"0"},
+        "gi-full-no-spatial":{**extreme,"SCREEN_GI_SPATIAL":"false"},
+        "gi-full-reuse":{**extreme,"GI_REUSE_MODE":"2","PERCEPTUAL_GI":"2"},
     }
     names={"deferred","deferred1","deferred2","composite","composite1"}
     sources=[path for path in PREVIEW.rglob("*") if path.suffix in STAGES and path.stem in names]

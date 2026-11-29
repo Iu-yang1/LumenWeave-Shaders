@@ -29,8 +29,10 @@ uniform sampler2D depthtex0;
 uniform mat4 gbufferProjection;
 
 #include "/lib/lighting/screen_gi.glsl"
-#ifdef LW_HALF_GI_HISTORY
+#ifdef SCREEN_GI_HISTORY
 #include "/lib/temporal/screen_gi_history.glsl"
+#endif
+#ifdef LW_HALF_GI_HISTORY
 /*
 const int colortex6Format = RGBA16F;
 const int colortex7Format = RGBA16F;
@@ -52,9 +54,6 @@ const vec4 colortex3ClearColor = vec4(1.0,0.0,0.0,0.0);
 #define LW_GI_REUSE
 #include "/lib/temporal/reproject.glsl"
 uniform sampler2D colortex9;
-#ifndef LW_HALF_GI_HISTORY
-uniform sampler2D colortex7;
-#endif
 #ifdef LW_VOXEL_DIFFUSE_ACTIVE
 uniform sampler2D colortex10;
 #endif
@@ -67,13 +66,6 @@ const vec4 colortex9ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 */
 #if PERCEPTUAL_GI > 0 && defined(SCREEN_GI_HISTORY) && defined(LW_TAA_ACTIVE) && !defined(LW_DYNAMIC_JITTER) && PROJECTION_JITTER != 2
 #define LW_PERCEPTUAL_GI
-#ifndef LW_HALF_GI_HISTORY
-uniform sampler2D colortex6;
-#ifndef LW_GI_REUSE
-#include "/lib/temporal/reproject.glsl"
-uniform sampler2D colortex7;
-#endif
-#endif
 #endif
 #ifdef LW_GI_REUSE
 const bool colortex9Clear = false;
@@ -129,7 +121,7 @@ layout(location = 2) out vec4 resolvedGeometry;
 void finishSkyTrace(vec3 radiance,vec3 position,vec3 normal,vec2 encodedNormal,vec2 uv) {
     skyTrace=vec4(radiance,-position.z);
 #ifdef LW_HALF_GI_HISTORY
-    if(int(gl_FragCoord.y)==0 && int(gl_FragCoord.x)<2) return;
+    if(!giHistorySurfacePixel(ivec2(gl_FragCoord.xy))) return;
     resolvedHistory=vec4(temporalScreenBounce(radiance,position,normal,encodedNormal,uv),-position.z);
     resolvedGeometry=vec4(encodedNormal,vec2(lwRasterSize(colortex6)));
 #endif
@@ -148,9 +140,9 @@ void main() {
     resolvedHistory=vec4(0.0);
     resolvedGeometry=vec4(0.0);
     if(all(equal(ivec2(gl_FragCoord.xy),ivec2(0))))
-        resolvedGeometry=vec4(vec2(lwRasterSize(colortex6)),giHistoryFrameTag(frameCounter));
+        resolvedGeometry=giHistoryHeader(lwRasterSize(colortex6));
     if(all(equal(ivec2(gl_FragCoord.xy),ivec2(1,0))))
-        resolvedGeometry=vec4(mod(lwGiHistoryTime,64.0),floor(lwGiHistoryTime/64.0),0.0,0.0);
+        resolvedGeometry=giHistoryClock(lwRasterSize(colortex6));
 #endif
 #ifdef LW_AO_SPATIAL
     aoTrace=vec2(1.0,0.0);
@@ -192,9 +184,7 @@ void main() {
     vec3 cameraDelta=vec3(cameraPositionInt-previousCameraPositionInt)
         +cameraPositionFract-previousCameraPositionFract;
     if(((tile.x+tile.y+frameCounter)&1)==0 && -viewPosition.z>3.0 &&
-#ifdef LW_HALF_GI_HISTORY
         giHistoryFresh() &&
-#endif
         dot(cameraDelta,cameraDelta)<0.0004 &&
 #ifdef LW_GEOMETRY_TAAU
         reprojectTerrain(viewPosition,previousUv,expectedDepth) &&
@@ -207,7 +197,7 @@ void main() {
         ivec2 historySize=lwRasterSize(colortex7);
         ivec2 historyPixel=clamp(ivec2(sampleUv*vec2(historySize)),ivec2(0),historySize-1);
         vec4 metadata=texelFetch(colortex7,historyPixel,0);
-        if(matchesHistoryDepth(previous.a,expectedDepth) &&
+        if(giHistorySurfacePixel(historyPixel) && matchesHistoryDepth(previous.a,expectedDepth) &&
             all(lessThanEqual(abs(metadata.zw-vec2(historySize)),vec2(1.0))) &&
             dot(normal,decodeNormal(metadata.xy))>0.92) {
             finishSkyTrace(previous.rgb,viewPosition,normal,encodedNormal,sampleUv);
@@ -229,9 +219,7 @@ void main() {
     vec2 priorUv=vec2(0.0);float priorDepth=0.0;
     bool canReduce=false;vec3 priorGI=vec3(0.0);
     if(!scheduled && viewDepth>3.0 &&
-#ifdef LW_HALF_GI_HISTORY
         giHistoryFresh() &&
-#endif
 #ifdef LW_GEOMETRY_TAAU
         reprojectTerrain(viewPosition,priorUv,priorDepth) &&
 #else
@@ -241,7 +229,7 @@ void main() {
         ivec2 historySize=lwRasterSize(colortex6);
         ivec2 p=clamp(ivec2(priorUv*vec2(historySize)),ivec2(0),historySize-1);
         vec4 old=texelFetch(colortex6,p,0),meta=texelFetch(colortex7,p,0);
-        canReduce=matchesHistoryDepth(old.a,priorDepth) &&
+        canReduce=giHistorySurfacePixel(p) && matchesHistoryDepth(old.a,priorDepth) &&
             all(lessThanEqual(abs(meta.zw-vec2(historySize)),vec2(1.0))) &&
             dot(normal,decodeNormal(meta.xy))>0.94;
         priorGI=old.rgb;
