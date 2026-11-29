@@ -12,6 +12,16 @@ uniform sampler2D colortex6;
 uniform sampler2D colortex10;
 #endif
 
+#if LW_DEFERRED_DIAGNOSTIC == 10
+vec4 lwGiReconstructionState=vec4(0.0);
+int lwGiDonorReads=0;
+#define LW_GI_READ_DONOR ++lwGiDonorReads
+#define LW_GI_RECORD(path,donors,coverage) lwGiReconstructionState=vec4(float(path),float(donors),float(lwGiDonorReads),coverage)
+#else
+#define LW_GI_READ_DONOR
+#define LW_GI_RECORD(path,donors,coverage)
+#endif
+
 ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNormal, vec3 sun, vec2 uv) {
     float sceneDepth = -viewPosition.z;
     ScreenBounce bounce = ScreenBounce(vec3(0.0), vec3(0.0), 0.0);
@@ -28,6 +38,9 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
     vec3 planeNormal=transpose(mat3(gbufferModelViewInverse))*normal;
 #endif
     float coverage = 0.0;
+#if LOW_FREQ_CACHE == 1 || LW_DEFERRED_DIAGNOSTIC == 10
+    int accepted=0;
+#endif
 #if LOW_FREQ_CACHE == 1
     // Order by bilinear weight. At an exact 2x upscale, the first two
     // donors carry 75% (not 80% for a single donor), so this path is usable.
@@ -39,7 +52,6 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
     vec4 firstBlock=vec4(0.0);
 #endif
     bool cacheCoherent=true;
-    int accepted=0;
     for(int donorIndex=0;donorIndex<4;++donorIndex){
         ivec2 offset=nearestOffset;
         if(donorIndex==1) offset=ivec2(notEqual(offset,minorAxis));
@@ -57,6 +69,7 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
             }
             vec2 weights = mix(1.0 - fraction, fraction, vec2(column, row));
             if (weights.x * weights.y <= 0.00001) continue;
+            LW_GI_READ_DONOR;
             vec4 sky = texelFetch(LW_GI_SPATIAL_SOURCE, texel, 0);
             ivec2 pixel = clamp(ivec2((vec2(texel) + 0.5) * vec2(fullSize) / vec2(traceSize)),ivec2(0),fullSize-1);
             float donorDepth=sceneDepth;
@@ -101,9 +114,15 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
                 cacheCoherent=cacheCoherent && all(lessThanEqual(abs(block-firstBlock),vec4(0.002)+max(abs(block),abs(firstBlock))*0.04));
 #endif
             }
+#endif
+#if LOW_FREQ_CACHE == 1 || LW_DEFERRED_DIAGNOSTIC == 10
             ++accepted;
-            if(accepted>=2 && donorIndex==1 && cacheCoherent && coverage>=0.72)
+#endif
+#if LOW_FREQ_CACHE == 1
+            if(accepted>=2 && donorIndex==1 && cacheCoherent && coverage>=0.72) {
+                LW_GI_RECORD(1,accepted,coverage);
                 return ScreenBounce(bounce.sky/coverage,bounce.block/coverage,bounce.blockConfidence/coverage);
+            }
 #endif
         }
 #if LOW_FREQ_CACHE == 0
@@ -122,6 +141,7 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
             ivec2 offset=index<2 ? ivec2(index==0?-1:2,nearest.y) : ivec2(nearest.x,index==2?-1:2);
             ivec2 texel=base+offset;
             if(any(lessThan(texel,ivec2(0))) || any(greaterThanEqual(texel,traceSize))) continue;
+            LW_GI_READ_DONOR;
             vec4 sky=texelFetch(LW_GI_SPATIAL_SOURCE,texel,0);
             if(sky.a<=0.0) continue;
             ivec2 pixel=clamp(ivec2((vec2(texel)+0.5)*vec2(fullSize)/vec2(traceSize)),ivec2(0),fullSize-1);
@@ -150,16 +170,25 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
             support+=weight;
             ++donors;
         }
-        if(donors>=2 && supportCoherent)
+        if(donors>=2 && supportCoherent) {
+            LW_GI_RECORD(3,donors,coverage);
             return ScreenBounce(extended.sky/support,extended.block/support,extended.blockConfidence/support);
+        }
     }
 #endif
 #if APPROX_REUSE == 1
     // Reuse only depth/normal-compatible donors. A genuine disocclusion
     // uses two opposed rays rather than four full retraces.
-    if(coverage>=0.012) return ScreenBounce(bounce.sky/coverage,bounce.block/coverage,bounce.blockConfidence/coverage);
+    if(coverage>=0.012) {
+        LW_GI_RECORD(2,accepted,coverage);
+        return ScreenBounce(bounce.sky/coverage,bounce.block/coverage,bounce.blockConfidence/coverage);
+    }
     ScreenBounce reduced=screenDiffuseBounceBudget(viewPosition,normal,sun,2);
-    if(coverage<=0.003) return reduced;
+    if(coverage<=0.003) {
+        LW_GI_RECORD(4,accepted,coverage);
+        return reduced;
+    }
+    LW_GI_RECORD(6,accepted,coverage);
     float trust=smoothstep(0.003,0.012,coverage);
     return ScreenBounce(mix(reduced.sky,bounce.sky/coverage,trust),
         mix(reduced.block,bounce.block/coverage,trust),
@@ -168,15 +197,19 @@ ScreenBounce spatialScreenBounce(vec3 viewPosition, vec3 normal, vec2 encodedNor
     // Compatible donors are normalized even if only one contributes.
     // Preserve an exact near-field fallback only for true disocclusions.
     if (coverage <= 0.003) {
+        LW_GI_RECORD(5,accepted,coverage);
         return screenDiffuseBounce(viewPosition, normal, sun);
     }
     ScreenBounce filtered = ScreenBounce(bounce.sky / coverage, bounce.block / coverage, bounce.blockConfidence / coverage);
     if (coverage < 0.035) {
+        LW_GI_RECORD(6,accepted,coverage);
         ScreenBounce full = screenDiffuseBounce(viewPosition, normal, sun);
         float confidence = smoothstep(0.003, 0.035, coverage);
         filtered.sky = mix(full.sky, filtered.sky, confidence);
         filtered.block = mix(full.block, filtered.block, confidence);
         filtered.blockConfidence = mix(full.blockConfidence, filtered.blockConfidence, confidence);
+    } else {
+        LW_GI_RECORD(2,accepted,coverage);
     }
     return filtered;
 #endif

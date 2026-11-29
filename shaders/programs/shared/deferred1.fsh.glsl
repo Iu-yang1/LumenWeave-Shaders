@@ -187,7 +187,11 @@ uniform mat4 gbufferProjection;
 #endif
 
 void writeScene(vec4 scene) {
+#if LW_DEFERRED_DIAGNOSTIC == 10
+    outputColor = vec4(0.0);
+#else
     outputColor = scene;
+#endif
 #ifdef ADVANCED_WATER
     opaqueScene = scene;
 #endif
@@ -201,6 +205,10 @@ void main() {
 #ifdef LW_SCREEN_GI_HISTORY_ACTIVE
     skyBounceHistory = vec4(0.0);
     bounceNormalHistory = vec4(0.0);
+    if(all(equal(pixel,ivec2(0))))
+        bounceNormalHistory=giHistoryHeader(lwRasterSize(depthtex0));
+    if(all(equal(pixel,ivec2(1,0))))
+        bounceNormalHistory=giHistoryClock(lwRasterSize(depthtex0));
 #endif
 #ifdef LW_MATERIAL_SSR_ACTIVE
     specularMetadata = vec4(0.0);
@@ -323,6 +331,11 @@ void main() {
 #ifdef SCREEN_GI
 #ifdef SCREEN_GI_SPATIAL
     ScreenBounce screenBounce = spatialScreenBounce(viewPosition, normal, geometry.xy, sun, texCoord);
+#if LW_DEFERRED_DIAGNOSTIC == 10
+    writeScene(vec4(0.0));
+    outputColor=lwGiReconstructionState;
+    return;
+#endif
 #else
     ScreenBounce screenBounce = screenDiffuseBounce(viewPosition, normal, sun);
 #endif
@@ -331,7 +344,8 @@ void main() {
     if (-viewPosition.z < 30.0) {
         bounce = temporalScreenBounce(bounce, viewPosition, normal, geometry.xy, texCoord);
         skyBounceHistory = vec4(bounce, -viewPosition.z);
-        bounceNormalHistory = vec4(geometry.xy, vec2(lwRasterSize(depthtex0)));
+        if(giHistorySurfacePixel(pixel))
+            bounceNormalHistory = vec4(geometry.xy, vec2(lwRasterSize(depthtex0)));
     }
 #endif
 #ifdef LW_VOXEL_DIFFUSE_ACTIVE

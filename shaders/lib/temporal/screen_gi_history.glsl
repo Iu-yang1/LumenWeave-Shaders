@@ -6,23 +6,30 @@ uniform sampler2D colortex6;
 uniform sampler2D colortex7;
 #endif
 
-#ifdef LW_HALF_GI_HISTORY
 uniform float lwGiHistoryTime;
+#ifndef LW_TAA_ACTIVE
+uniform int frameCounter;
+#endif
 vec2 giHistoryFrameTag(int frame) { return vec2((frame&1023)+1,((frame>>10)&1023)+1); }
+bool giHistorySurfacePixel(ivec2 pixel) { return pixel.y!=0 || pixel.x>=2; }
+vec4 giHistoryHeader(ivec2 size) {
+    return vec4(floor(vec2(size)/64.0),giHistoryFrameTag(frameCounter));
+}
+vec4 giHistoryClock(ivec2 size) {
+    return vec4(mod(lwGiHistoryTime,64.0),floor(lwGiHistoryTime/64.0),mod(vec2(size),64.0));
+}
 bool giHistoryFresh() {
+    ivec2 size=lwRasterSize(colortex6);
+    if(size.x<2) return false;
     vec4 state=texelFetch(colortex7,ivec2(0),0);
-    vec2 clock=texelFetch(colortex7,ivec2(1,0),0).xy;
+    vec4 clock=texelFetch(colortex7,ivec2(1,0),0);
     float age=abs(clock.x+64.0*clock.y-lwGiHistoryTime);
     age=min(age,3600.0-age);
-    return all(equal(state.xy,vec2(lwRasterSize(colortex6)))) &&
+    return all(equal(state.xy*64.0+clock.zw,vec2(size))) &&
         all(equal(state.zw,giHistoryFrameTag(frameCounter-1))) && age<0.10;
 }
-#endif
 
 vec3 temporalScreenBounce(vec3 current, vec3 viewPosition, vec3 normal, vec2 encodedNormal, vec2 uv) {
-#ifdef LW_HALF_GI_HISTORY
-    if(!giHistoryFresh()) return current;
-#endif
     vec2 previousUv;
     float expectedDepth;
 #ifdef LW_STABLE_DYNAMIC
@@ -33,19 +40,23 @@ vec3 temporalScreenBounce(vec3 current, vec3 viewPosition, vec3 normal, vec2 enc
 #endif
         return current;
     }
+    if(!giHistoryFresh()) return current;
     ivec2 size = lwRasterSize(colortex6);
     vec2 motionSize=vec2(lwRasterSize(depthtex0));
 #if APPROX_REUSE == 1
     if (length((previousUv - uv) * motionSize) < 0.20) {
         ivec2 nearest = clamp(ivec2(previousUv * vec2(size)), ivec2(0), size - 1);
-        vec4 history = texelFetch(colortex6, nearest, 0);
-        vec4 metadata = texelFetch(colortex7, nearest, 0);
-        if (matchesHistoryDepth(history.a, expectedDepth) &&
-            all(lessThanEqual(abs(metadata.zw - vec2(size)), vec2(1.0))) &&
-            geometryNormalAlignment(normal, encodedNormal, metadata.xy) > 0.96 &&
-            all(lessThanEqual(abs(history.rgb - current), vec3(0.001) + abs(current) * 0.008))) {
-            float weight = 0.78 * (1.0 - smoothstep(26.0, 30.0, expectedDepth));
-            return mix(current, history.rgb, weight);
+        if(giHistorySurfacePixel(nearest)) {
+            vec4 history = texelFetch(colortex6, nearest, 0);
+            if (matchesHistoryDepth(history.a, expectedDepth)) {
+                vec4 metadata = texelFetch(colortex7, nearest, 0);
+                if (all(lessThanEqual(abs(metadata.zw - vec2(size)), vec2(1.0))) &&
+                    geometryNormalAlignment(normal, encodedNormal, metadata.xy) > 0.96 &&
+                    all(lessThanEqual(abs(history.rgb - current), vec3(0.001) + abs(current) * 0.008))) {
+                    float weight = 0.78 * (1.0 - smoothstep(26.0, 30.0, expectedDepth));
+                    return mix(current, history.rgb, weight);
+                }
+            }
         }
     }
 #endif
@@ -60,6 +71,7 @@ vec3 temporalScreenBounce(vec3 current, vec3 viewPosition, vec3 normal, vec2 enc
             if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, size))) {
                 continue;
             }
+            if(!giHistorySurfacePixel(pixel)) continue;
             vec2 weights = mix(1.0 - fraction, fraction, vec2(column, row));
             float weight = weights.x * weights.y;
             if(weight<=0.0) continue;
