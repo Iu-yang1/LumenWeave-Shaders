@@ -57,6 +57,22 @@ class GiHistoryStateTests(unittest.TestCase):
         self.assertIn("state.xy*64.0+clock.zw", history)
         self.assertIn("if(!giHistorySurfacePixel(pixel)) continue;", history)
 
+    def test_history_clock_matches_low_frame_rates_and_recovers_after_stall(self):
+        for frame_time in (1 / 60, 1 / 30, 1 / 15, 1 / 10, 1 / 8, 0.4):
+            for step in range(36000):
+                current = step / 10
+                previous = (current - frame_time) % 3600
+                low = previous % 64
+                truncated = math.floor(low * 32) / 32
+                for stored_low in (half(low), truncated):
+                    stored = stored_low + 64 * half(math.floor(previous / 64))
+                    age = abs(stored - current)
+                    age = min(age, 3600 - age)
+                    self.assertLess(abs(age - frame_time), 0.035)
+        for frame_time, elapsed in ((1 / 60, 0.08), (1 / 8, 0.3), (0.8, 0.8)):
+            self.assertFalse(frame_time <= 0.5 and abs(elapsed - frame_time) < 0.035)
+        self.assertTrue(1 / 60 <= 0.5 and abs(1 / 60 - 1 / 60) < 0.035)
+
     def test_diagnostic_counts_are_validated_before_reporting_retrace_fraction(self):
         record = {
             "source": "deferred1 outputColor RGBA16F",

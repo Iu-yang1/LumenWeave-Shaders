@@ -7,6 +7,7 @@ uniform sampler2D colortex7;
 #endif
 
 uniform float lwGiHistoryTime;
+uniform float lwGiHistoryFrameTime;
 #ifndef LW_TAA_ACTIVE
 uniform int frameCounter;
 #endif
@@ -26,7 +27,8 @@ bool giHistoryFresh() {
     float age=abs(clock.x+64.0*clock.y-lwGiHistoryTime);
     age=min(age,3600.0-age);
     return all(equal(state.xy*64.0+clock.zw,vec2(size))) &&
-        all(equal(state.zw,giHistoryFrameTag(frameCounter-1))) && age<0.10;
+        all(equal(state.zw,giHistoryFrameTag(frameCounter-1))) &&
+        lwGiHistoryFrameTime<=0.5 && abs(age-lwGiHistoryFrameTime)<0.035;
 }
 
 vec3 temporalScreenBounce(vec3 current, vec3 viewPosition, vec3 normal, vec2 encodedNormal, vec2 uv) {
