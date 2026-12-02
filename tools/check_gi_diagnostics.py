@@ -11,7 +11,8 @@ def main():
     args = parser.parse_args()
     profile = preview_profiles(PREVIEW)["profile.Extreme"]
     sources = [
-        path for path in PREVIEW.rglob("*")
+        path
+        for path in PREVIEW.rglob("*")
         if path.suffix in (".vsh", ".fsh") and path.stem in ("deferred", "deferred1")
     ]
     variants = {
@@ -26,7 +27,9 @@ def main():
         for history in (0, 1)
     }
     for material in ((), ("MC_TEXTURE_FORMAT_LAB_PBR_1_3",)):
-        compile_pack(args.compiler, PREVIEW, variants, sources, (*VOXEL_FEATURES, *material))
+        compile_pack(
+            args.compiler, PREVIEW, variants, sources, (*VOXEL_FEATURES, *material)
+        )
 
 
 if __name__ == "__main__":

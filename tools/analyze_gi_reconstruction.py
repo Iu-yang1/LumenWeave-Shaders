@@ -35,11 +35,16 @@ def summarize(record):
     result = {}
     for row in rows:
         count = row["pixels"]
-        accepted, reads, coverage = (row[key] for key in ("accepted_sum", "reads_sum", "coverage_sum"))
+        accepted, reads, coverage = (
+            row[key] for key in ("accepted_sum", "reads_sum", "coverage_sum")
+        )
         if not all(math.isfinite(value) for value in (accepted, reads, coverage)):
             raise ValueError("Non-finite reconstruction counters")
-        if not (0 <= accepted <= 4 * count and accepted <= reads <= 8 * count
-                and 0 <= coverage <= 1.001 * count):
+        if not (
+            0 <= accepted <= 4 * count
+            and accepted <= reads <= 8 * count
+            and 0 <= coverage <= 1.001 * count
+        ):
             raise ValueError("Reconstruction counters exceed their bounds")
         result[PATHS[row["id"]]] = {
             "pixels": count,
@@ -67,22 +72,31 @@ def main():
     for instance in args.instances:
         pack = instance / "shaderpacks/LumenWeave-Shaders-P5-Preview.zip"
         digest = hashlib.sha256(pack.read_bytes()).hexdigest()
-        expected = (instance / "shader-pack-sha256.txt").read_text(encoding="utf-8").split()[0].lower()
+        expected = (
+            (instance / "shader-pack-sha256.txt")
+            .read_text(encoding="utf-8")
+            .split()[0]
+            .lower()
+        )
         if digest != expected:
             raise ValueError(f"Installed candidate changed in {instance}")
-        options = (instance / "shaderpacks/LumenWeave-Shaders-P5-Preview.zip.txt").read_text(encoding="utf-8")
+        options = (
+            instance / "shaderpacks/LumenWeave-Shaders-P5-Preview.zip.txt"
+        ).read_text(encoding="utf-8")
         if "LW_DEFERRED_DIAGNOSTIC=10" not in options.splitlines():
             raise ValueError(f"GI path diagnostic is not enabled in {instance}")
         files = sorted(instance.glob("gi-paths-*.json"))
         if not files:
             raise ValueError(f"Missing raw diagnostic captures in {instance}")
         for path in files:
-            captures.append({
-                "instance": str(instance),
-                "capture": path.name,
-                "shader_sha256": digest,
-                **summarize(json.loads(path.read_text(encoding="utf-8"))),
-            })
+            captures.append(
+                {
+                    "instance": str(instance),
+                    "capture": path.name,
+                    "shader_sha256": digest,
+                    **summarize(json.loads(path.read_text(encoding="utf-8"))),
+                }
+            )
     report = {
         "scope": "Raw reconstruction branch counts and donor reads, collected with diagnostic mode 10.",
         "captures": captures,

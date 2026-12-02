@@ -1,6 +1,7 @@
 /dist/
 /.codex/
-/.aislop/
+/.aislop/*
+!/.aislop/config.yml
 /docs/
 /.ruff_cache/
 __pycache__/

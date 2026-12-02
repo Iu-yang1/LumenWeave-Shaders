@@ -73,18 +73,34 @@ def build_pack(name, members):
 def build_bundle():
     source = shader_members(PREVIEW)
     packs = []
-    manifest = {"status": "compatibility-targets; runtime certification pending", "packs": []}
+    manifest = {
+        "status": "compatibility-targets; runtime certification pending",
+        "packs": [],
+    }
     for target, info in TARGETS.items():
-        path = build_pack(f"LumenWeave-Shaders-MC-{target}", adapt_members(source, target))
+        path = build_pack(
+            f"LumenWeave-Shaders-MC-{target}", adapt_members(source, target)
+        )
         packs.append(path)
-        manifest["packs"].append({"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest(), **info})
+        manifest["packs"].append(
+            {"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest(), **info}
+        )
     output = ROOT / "dist" / "LumenWeave-Shaders-All-Versions.zip"
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         files = {p.name: p.read_bytes() for p in packs}
-        files.update({p.name+".sha256": p.with_suffix(".zip.sha256").read_bytes() for p in packs})
-        files["manifest.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2)+"\n").encode("utf-8")
-        files["README.txt"] = ("Extract this bundle first. Choose only the ZIP for your Minecraft version.\n"
-                               "Fabric/NeoForge Iris as appropriate; 26.x requires OpenGL.\n").encode("utf-8")
+        files.update(
+            {
+                p.name + ".sha256": p.with_suffix(".zip.sha256").read_bytes()
+                for p in packs
+            }
+        )
+        files["manifest.json"] = (
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        ).encode("utf-8")
+        files["README.txt"] = (
+            "Extract this bundle first. Choose only the ZIP for your Minecraft version.\n"
+            "Fabric/NeoForge Iris as appropriate; 26.x requires OpenGL.\n"
+        ).encode("utf-8")
         for name, data in sorted(files.items()):
             entry = ZipInfo(name)
             entry.create_system = 0
@@ -93,7 +109,9 @@ def build_bundle():
         if archive.testzip() is not None:
             raise SystemExit(f"Invalid bundle: {output}")
     digest = sha256(output.read_bytes()).hexdigest()
-    output.with_suffix(".zip.sha256").write_text(f"{digest}  {output.name}\n", encoding="utf-8")
+    output.with_suffix(".zip.sha256").write_text(
+        f"{digest}  {output.name}\n", encoding="utf-8"
+    )
     print(output.relative_to(ROOT))
     print(f"SHA256: {digest}")
 
@@ -113,7 +131,9 @@ def main():
     if args.p0:
         name = "LumenWeave-Shaders-P0"
         members = shader_members(P0_CONFIG)
-        members.update({f"shaders/{path}": member_bytes(PREVIEW / path) for path in P0_SHARED})
+        members.update(
+            {f"shaders/{path}": member_bytes(PREVIEW / path) for path in P0_SHARED}
+        )
     elif args.taau_probe:
         name = "LumenWeave-TAAU-Experimental-Probe"
         members = shader_members(TAAU_PROBE)
@@ -121,7 +141,11 @@ def main():
         name = "LumenWeave-Voxel-Probe"
         members = shader_members(PROBE)
     else:
-        name = f"LumenWeave-Shaders-MC-{args.compatibility}" if args.compatibility else "LumenWeave-Shaders-P5-Preview"
+        name = (
+            f"LumenWeave-Shaders-MC-{args.compatibility}"
+            if args.compatibility
+            else "LumenWeave-Shaders-P5-Preview"
+        )
         members = adapt_members(shader_members(PREVIEW), args.compatibility)
     build_pack(name, members)
 

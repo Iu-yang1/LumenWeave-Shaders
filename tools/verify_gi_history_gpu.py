@@ -17,12 +17,21 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    history = (ROOT / "shaders/lib/temporal/screen_gi_history.glsl").read_text(encoding="utf-8")
-    functions = history[history.index("uniform float lwGiHistoryTime"):history.index("vec3 temporalScreenBounce")]
-    shader = """#version 430 core
+    history = (ROOT / "shaders/lib/temporal/screen_gi_history.glsl").read_text(
+        encoding="utf-8"
+    )
+    functions = history[
+        history.index("uniform float lwGiHistoryTime") : history.index(
+            "vec3 temporalScreenBounce"
+        )
+    ]
+    shader = (
+        """#version 430 core
 #define lwRasterSize(texture) textureSize(texture,0)
 uniform sampler2D colortex6,colortex7;
-""" + functions + """
+"""
+        + functions
+        + """
 layout(local_size_x=1) in;
 layout(rgba16f,binding=0) uniform writeonly image2D metadataOutput;
 layout(std430,binding=0) buffer Result {float fresh;};
@@ -37,20 +46,31 @@ void main() {
     }
 }
 """
+    )
     source = output.with_suffix(".comp")
     source.write_text(shader, encoding="utf-8")
     jars = [
-        str(args.lwjgl_directory / module / args.lwjgl_version / f"{module}-{args.lwjgl_version}{classifier}.jar")
+        str(
+            args.lwjgl_directory
+            / module
+            / args.lwjgl_version
+            / f"{module}-{args.lwjgl_version}{classifier}.jar"
+        )
         for module in ("lwjgl", "lwjgl-glfw", "lwjgl-opengl")
         for classifier in ("", "-natives-windows")
     ]
-    result = subprocess.run([
-        args.java,
-        f"-Djava.io.tmpdir={output.parent}",
-        f"-Dorg.lwjgl.system.SharedLibraryExtractPath={output.parent / 'gi-state-native'}",
-        "-cp", os.pathsep.join(jars), str(ROOT / "experiments/gi-history/GiStateProbe.java"),
-        str(source), str(output),
-    ])
+    result = subprocess.run(
+        [
+            args.java,
+            f"-Djava.io.tmpdir={output.parent}",
+            f"-Dorg.lwjgl.system.SharedLibraryExtractPath={output.parent / 'gi-state-native'}",
+            "-cp",
+            os.pathsep.join(jars),
+            str(ROOT / "experiments/gi-history/GiStateProbe.java"),
+            str(source),
+            str(output),
+        ]
+    )
     raise SystemExit(result.returncode)
 
 

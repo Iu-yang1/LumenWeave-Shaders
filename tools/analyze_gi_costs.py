@@ -22,44 +22,75 @@ PAIRS = {
 
 
 def settings(lines):
-    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+    return dict(
+        line.split("=", 1) for line in lines if "=" in line and not line.startswith("#")
+    )
 
 
 def summarize(directory, digest, selected):
     installed = directory / "shaderpacks/LumenWeave-Shaders-P5-Preview.zip"
     if hashlib.sha256(installed.read_bytes()).hexdigest() != digest:
         raise ValueError(f"Wrong candidate: {directory}")
-    if "soundCategory_master:0.0" not in (directory / "options.txt").read_text(encoding="utf-8").splitlines():
+    if (
+        "soundCategory_master:0.0"
+        not in (directory / "options.txt").read_text(encoding="utf-8").splitlines()
+    ):
         raise ValueError(f"Master audio is not zero: {directory}")
     measured = analyze(directory, "capture-cost_*.csv")
     pairs = {}
     for name in selected:
-        labels = [f"cost_{name}_{suffix}" for suffix in ("ref_a", "test_a", "test_b", "ref_b")]
+        labels = [
+            f"cost_{name}_{suffix}" for suffix in ("ref_a", "test_a", "test_b", "ref_b")
+        ]
         windows = [measured["cases"][label] for label in labels]
         configurations = [settings(window["settings"]) for window in windows]
-        if configurations[0] != configurations[3] or configurations[1] != configurations[2]:
+        if (
+            configurations[0] != configurations[3]
+            or configurations[1] != configurations[2]
+        ):
             raise ValueError(f"ABBA settings drift: {name}")
         for index, configuration in enumerate(configurations):
             mode = PAIRS[name][0 if index in (0, 3) else 1]
             if configuration.get("LW_DEFERRED_DIAGNOSTIC") != str(mode):
                 raise ValueError(f"Wrong diagnostic: {name}/{index}")
-            if any(configuration.get(key) != "100" for key in ("GEOMETRY_TAAU_SCALE", "SCENE_TAAU_SCALE")):
+            if any(
+                configuration.get(key) != "100"
+                for key in ("GEOMETRY_TAAU_SCALE", "SCENE_TAAU_SCALE")
+            ):
                 raise ValueError(f"Non-native render: {name}/{index}")
-        changed = {key for key in configurations[0].keys() | configurations[1].keys()
-                   if configurations[0].get(key) != configurations[1].get(key)}
+        changed = {
+            key
+            for key in configurations[0].keys() | configurations[1].keys()
+            if configurations[0].get(key) != configurations[1].get(key)
+        }
         if changed != {"LW_DEFERRED_DIAGNOSTIC"}:
             raise ValueError(f"Unpaired settings: {name}: {changed}")
-        timings = [json.loads((directory / f"timing-{label}.json").read_text(encoding="utf-8")) for label in labels]
+        timings = [
+            json.loads((directory / f"timing-{label}.json").read_text(encoding="utf-8"))
+            for label in labels
+        ]
         starts = [datetime.fromisoformat(timing["frame_start"]) for timing in timings]
         if starts != sorted(starts) or len(set(starts)) != 4:
             raise ValueError(f"Capture order is not ABBA: {name}")
         for label, window in zip(labels, windows):
-            readback = next((line for line in measured["readbacks"] if f"readback benchmark-{label} " in line), "")
+            readback = next(
+                (
+                    line
+                    for line in measured["readbacks"]
+                    if f"readback benchmark-{label} " in line
+                ),
+                "",
+            )
             if "framebuffer=1920x1080 " not in readback or "GL error=0" not in readback:
                 raise ValueError(f"Missing native GL readback: {label}")
-            if window["seconds"] < 14 or window.get("gpu_summary", {}).get("frames") != 240:
+            if (
+                window["seconds"] < 14
+                or window.get("gpu_summary", {}).get("frames") != 240
+            ):
                 raise ValueError(f"Incomplete timing: {label}")
-        stage_names = set.intersection(*(set(window["gpu_exclusive_ms"]) for window in windows))
+        stage_names = set.intersection(
+            *(set(window["gpu_exclusive_ms"]) for window in windows)
+        )
         stages = {}
         for stage in sorted(stage_names):
             reference = [windows[index]["gpu_exclusive_ms"][stage] for index in (0, 3)]
@@ -67,7 +98,8 @@ def summarize(directory, digest, selected):
             stages[stage] = {
                 "reference_gpu_ms": reference,
                 "test_gpu_ms": candidate,
-                "marginal_gpu_ms": statistics.mean(reference) - statistics.mean(candidate),
+                "marginal_gpu_ms": statistics.mean(reference)
+                - statistics.mean(candidate),
             }
         pairs[name] = {
             "diagnostic_modes": PAIRS[name],

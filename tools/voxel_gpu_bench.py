@@ -8,7 +8,13 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_shaders import VOXEL_DIFFUSE_PASS, VOXEL_PASSES, compiler_source, expand, preview_profiles
+from check_shaders import (
+    VOXEL_DIFFUSE_PASS,
+    VOXEL_PASSES,
+    compiler_source,
+    expand,
+    preview_profiles,
+)
 from package import PREVIEW, PROBE
 
 
@@ -19,7 +25,9 @@ def main():
         "--lwjgl", type=Path, required=True, help="Libraries org/lwjgl directory"
     )
     parser.add_argument("--natives", default="windows" if os.name == "nt" else "linux")
-    parser.add_argument("--world", action="store_true", help="Run the P4 terrain voxel kernels")
+    parser.add_argument(
+        "--world", action="store_true", help="Run the P4 terrain voxel kernels"
+    )
     parser.add_argument("--grid-size", type=int, choices=(32, 64, 96, 128), default=32)
     args = parser.parse_args()
     if args.grid_size != 32 and not args.world:
@@ -35,32 +43,51 @@ def main():
     with TemporaryDirectory(prefix="lumenweave-voxel-") as directory:
         root = PREVIEW if args.world else PROBE
         sources = (
-            [*(root / "world0" / f"{name}.csh" for name in (*VOXEL_PASSES, VOXEL_DIFFUSE_PASS)),
-             root / "lib/voxel/inject.glsl"]
-            if args.world else sorted(root.glob("*.csh"))
+            [
+                *(
+                    root / "world0" / f"{name}.csh"
+                    for name in (*VOXEL_PASSES, VOXEL_DIFFUSE_PASS)
+                ),
+                root / "lib/voxel/inject.glsl",
+            ]
+            if args.world
+            else sorted(root.glob("*.csh"))
         )
         for shader in sources:
             source = (
-                compiler_source(root, shader, {"VOXEL_GRID_SIZE": str(args.grid_size)}, ())
-                if args.world else expand(root, shader)
+                compiler_source(
+                    root, shader, {"VOXEL_GRID_SIZE": str(args.grid_size)}, ()
+                )
+                if args.world
+                else expand(root, shader)
             )
-            (Path(directory) / shader.name).write_text(
-                source, encoding="utf-8"
-            )
+            (Path(directory) / shader.name).write_text(source, encoding="utf-8")
         if args.world:
-            numeric_options = "\n".join(re.findall(
-                r"^#define [A-Z_]+ [-+0-9.]+.*$",
-                (root / "lib/quality.glsl").read_text(encoding="utf-8"), re.MULTILINE,
-            )) + "\n"
+            numeric_options = (
+                "\n".join(
+                    re.findall(
+                        r"^#define [A-Z_]+ [-+0-9.]+.*$",
+                        (root / "lib/quality.glsl").read_text(encoding="utf-8"),
+                        re.MULTILINE,
+                    )
+                )
+                + "\n"
+            )
             screen_gi = (
                 "#version 430 core\n"
                 "uniform sampler2D colortex0, colortex1, colortex2, depthtex0;\n"
                 "uniform mat4 gbufferProjection;\n"
                 + numeric_options
-                + "".join(expand(root, root / f"lib/{library}.glsl") for library in (
-                    "lighting/overworld", "materials/vanilla", "materials/geometry_buffer",
-                    "coordinates/reconstruct", "lighting/screen_gi",
-                ))
+                + "".join(
+                    expand(root, root / f"lib/{library}.glsl")
+                    for library in (
+                        "lighting/overworld",
+                        "materials/vanilla",
+                        "materials/geometry_buffer",
+                        "coordinates/reconstruct",
+                        "lighting/screen_gi",
+                    )
+                )
                 + """
 layout(local_size_x = 4) in;
 layout(std430, binding = 0) writeonly buffer Result { vec4 bounce[4]; };
@@ -105,7 +132,9 @@ void main() {
 }
 """
             )
-            (Path(directory) / "screen-gi-history.csh").write_text(gi_history, encoding="utf-8")
+            (Path(directory) / "screen-gi-history.csh").write_text(
+                gi_history, encoding="utf-8"
+            )
             gi_spatial = (
                 """#version 430 core
 #define LW_VOXEL_DIFFUSE_ACTIVE
@@ -135,15 +164,21 @@ void main() {
 }
 """
             )
-            (Path(directory) / "screen-gi-spatial.csh").write_text(gi_spatial, encoding="utf-8")
+            (Path(directory) / "screen-gi-spatial.csh").write_text(
+                gi_spatial, encoding="utf-8"
+            )
             taa_options = {**preview_profiles(root)["profile.Standard"], "AA_MODE": "2"}
             distant_taa = compiler_source(
                 root, root / "world0/composite.fsh", taa_options, ("DISTANT_HORIZONS",)
             ).replace("#version 330 compatibility", "#version 430 core")
             distant_taa = re.sub(r"layout\(location = \d+\) out ", "", distant_taa)
-            distant_taa = distant_taa.replace(
-                "in vec2 texCoord;", "vec2 texCoord;\nvec4 sampleCoord;"
-            ).replace("gl_FragCoord", "sampleCoord").replace("void main()", "void resolveTemporal()")
+            distant_taa = (
+                distant_taa.replace(
+                    "in vec2 texCoord;", "vec2 texCoord;\nvec4 sampleCoord;"
+                )
+                .replace("gl_FragCoord", "sampleCoord")
+                .replace("void main()", "void resolveTemporal()")
+            )
             distant_taa += """
 layout(local_size_x = 4) in;
 layout(std430, binding = 0) writeonly buffer Result { vec4 resolvedHistory[4]; };
@@ -155,8 +190,12 @@ void main() {
     resolvedHistory[gl_LocalInvocationID.x] = colorHistory;
 }
 """
-            (Path(directory) / "distant-taa.csh").write_text(distant_taa, encoding="utf-8")
-            history_filter = distant_taa[:distant_taa.index("layout(local_size_x = 4) in;")] + """
+            (Path(directory) / "distant-taa.csh").write_text(
+                distant_taa, encoding="utf-8"
+            )
+            history_filter = (
+                distant_taa[: distant_taa.index("layout(local_size_x = 4) in;")]
+                + """
 layout(local_size_x = 7) in;
 layout(std430, binding = 0) writeonly buffer Result { vec4 samples[7]; };
 void main() {
@@ -168,7 +207,10 @@ void main() {
         test == 5u ? vec2(-1.0, 0.0) : vec2(0.0), test == 3u);
 }
 """
-            (Path(directory) / "taa-filter.csh").write_text(history_filter, encoding="utf-8")
+            )
+            (Path(directory) / "taa-filter.csh").write_text(
+                history_filter, encoding="utf-8"
+            )
             shadow_filter = (
                 "#version 430 core\n#define SOFT_SHADOWS\n"
                 + numeric_options
@@ -184,8 +226,14 @@ void main() {
 }
 """
             )
-            (Path(directory) / "shadow-filter.csh").write_text(shadow_filter, encoding="utf-8")
-            wave_test = "#version 430 core\n" + numeric_options + expand(root, root / "lib/water/waves.glsl") + """
+            (Path(directory) / "shadow-filter.csh").write_text(
+                shadow_filter, encoding="utf-8"
+            )
+            wave_test = (
+                "#version 430 core\n"
+                + numeric_options
+                + expand(root, root / "lib/water/waves.glsl")
+                + """
 layout(local_size_x = 4) in;
 layout(std430, binding = 0) writeonly buffer Result { vec4 samples[4]; };
 void main() {
@@ -197,7 +245,10 @@ void main() {
     samples[test] = vec4(slope, length(slope), 1.0);
 }
 """
-            (Path(directory) / "water-waves.csh").write_text(wave_test, encoding="utf-8")
+            )
+            (Path(directory) / "water-waves.csh").write_text(
+                wave_test, encoding="utf-8"
+            )
             wind_test = (
                 "#version 430 core\n#define WAVING_LEAVES\n#define WAVING_GRASS\n"
                 + numeric_options
@@ -216,13 +267,21 @@ void main() {
 }
 """
             )
-            (Path(directory) / "vegetation-wind.csh").write_text(wind_test, encoding="utf-8")
+            (Path(directory) / "vegetation-wind.csh").write_text(
+                wind_test, encoding="utf-8"
+            )
             dimension_test = (
                 "#version 430 core\n#define DISTANT_HORIZONS\n"
                 + numeric_options
-                + "".join(expand(root, root / f"lib/{library}.glsl") for library in (
-                    "lighting/overworld", "lighting/surface", "lighting/fog", "atmosphere/volume",
-                ))
+                + "".join(
+                    expand(root, root / f"lib/{library}.glsl")
+                    for library in (
+                        "lighting/overworld",
+                        "lighting/surface",
+                        "lighting/fog",
+                        "atmosphere/volume",
+                    )
+                )
                 + """
 layout(local_size_x = 11) in;
 layout(std430, binding = 0) writeonly buffer Result { vec4 samples[11]; };
@@ -247,7 +306,9 @@ void main() {
 }
 """
             )
-            (Path(directory) / "dimension-lighting.csh").write_text(dimension_test, encoding="utf-8")
+            (Path(directory) / "dimension-lighting.csh").write_text(
+                dimension_test, encoding="utf-8"
+            )
             spatial_aa = (
                 "#version 430 core\n"
                 + expand(root, root / "lib/color/scene.glsl")
@@ -264,7 +325,9 @@ void main() {
 }
 """
             )
-            (Path(directory) / "spatial-aa.csh").write_text(spatial_aa, encoding="utf-8")
+            (Path(directory) / "spatial-aa.csh").write_text(
+                spatial_aa, encoding="utf-8"
+            )
         command = [
             args.java,
             f"-Djava.io.tmpdir={directory}",

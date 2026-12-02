@@ -35,6 +35,8 @@ LumenWeave 是面向 Minecraft Java Edition 的 Iris / OpenGL 光影包,追求�
 无需安装 LumenWeave Renderer Extension。高级菜单的扩展体素接口默认关闭；
 即使手动开启，未收到完整交接确认时仍使用光影自身的体素注入。
 开发进度与实测边界见 [ROADMAP.md](ROADMAP.md)。
+本轮预发布的功能、性能结果和已知限制见
+[2026-12-02 收敛记录](ITERATION-20261202.md)。
 
 ## 画质预设
 

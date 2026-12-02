@@ -16,8 +16,14 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / "shaders/lib/lighting/lite_shadows.glsl").read_text(encoding="utf-8")
-    functions = source[source.index("float compareShadowPlaneTexel"):source.index("// Volume samples")]
+    source = (ROOT / "shaders/lib/lighting/lite_shadows.glsl").read_text(
+        encoding="utf-8"
+    )
+    functions = source[
+        source.index("float compareShadowPlaneTexel") : source.index(
+            "// Volume samples"
+        )
+    ]
     if "textureGather(" not in functions:
         raise ValueError("Production gather variant is not implemented")
     variants = []
@@ -27,9 +33,12 @@ def main():
             body = body.replace(name, f"{name}{mode}")
         define = "#define LW_SHADOW_GATHER_AVAILABLE\n" if mode else ""
         variants.append("\n#undef LW_SHADOW_GATHER_AVAILABLE\n" + define + body)
-    shader = """#version 430 core
+    shader = (
+        """#version 430 core
 uniform sampler2D shadowtex0;
-""" + "\n".join(variants) + """
+"""
+        + "\n".join(variants)
+        + """
 layout(local_size_x=64) in;
 layout(std430,binding=0) buffer Results {uint failures;uint maxError;};
 uint hash(uint value) {
@@ -54,6 +63,7 @@ void main() {
     atomicMax(maxError,floatBitsToUint(error));
 }
 """
+    )
     shader_path = output.with_suffix(".comp")
     shader_path.write_text(shader, encoding="utf-8")
     jars = [
@@ -61,14 +71,18 @@ void main() {
         for module in ("lwjgl", "lwjgl-glfw", "lwjgl-opengl")
         for classifier in ("", "-natives-windows")
     ]
-    result = subprocess.run([
-        args.java,
-        f"-Djava.io.tmpdir={output.parent}",
-        f"-Dorg.lwjgl.system.SharedLibraryExtractPath={output.parent / 'shadow-filter-native'}",
-        "-cp", os.pathsep.join(jars),
-        str(ROOT / "experiments/shadow-filter/ShadowFilterProbe.java"),
-        str(shader_path), str(output),
-    ])
+    result = subprocess.run(
+        [
+            args.java,
+            f"-Djava.io.tmpdir={output.parent}",
+            f"-Dorg.lwjgl.system.SharedLibraryExtractPath={output.parent / 'shadow-filter-native'}",
+            "-cp",
+            os.pathsep.join(jars),
+            str(ROOT / "experiments/shadow-filter/ShadowFilterProbe.java"),
+            str(shader_path),
+            str(output),
+        ]
+    )
     raise SystemExit(result.returncode)
 
 

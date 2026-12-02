@@ -8,6 +8,8 @@ LumenWeave is a Minecraft Java Edition shader pack for Iris and OpenGL. It focus
 Sodium versions without the companion mod. The experimental voxel bridge is off
 by default. Enabling it without a complete handoff retains the shader's own
 voxel producer. See [ROADMAP.md](ROADMAP.md) for development and validation scope.
+The [December 2 candidate report](ITERATION-20261202.md) records the current
+quality checks, performance measurements and known limitations.
 
 ## Gallery
 

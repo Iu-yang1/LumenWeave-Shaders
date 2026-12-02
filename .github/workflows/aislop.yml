@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [develop]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   quality-gate:
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -25,5 +24,5 @@ jobs:
           persist-credentials: false
       - uses: scanaislop/aislop@34f42cbbaa346da8bd361add68e1d06d7e007182 # v0.19.1
         with:
-          version: "0.19.1"
+          version: "0.20.0"
           format: human

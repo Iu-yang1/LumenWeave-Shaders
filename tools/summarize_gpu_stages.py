@@ -49,7 +49,12 @@ def summarize(path):
             if cpu_columns:
                 cpu = float(row["cpu_ms"])
                 cpu_own = float(row["self_cpu_ms"])
-                if not math.isfinite(cpu) or not math.isfinite(cpu_own) or cpu < 0 or cpu_own < -0.00001:
+                if (
+                    not math.isfinite(cpu)
+                    or not math.isfinite(cpu_own)
+                    or cpu < 0
+                    or cpu_own < -0.00001
+                ):
                     raise ValueError("Invalid CPU timestamp interval")
                 if name == "__frame__":
                     cpu_totals[frame] = cpu
@@ -60,7 +65,9 @@ def summarize(path):
     for frame, duration in totals.items():
         if abs(exclusive[frame] - duration) > max(0.0001, duration * 0.0001):
             raise ValueError("GPU scope accounting does not match the frame total")
-        if cpu_columns and abs(cpu_exclusive[frame] - cpu_totals[frame]) > max(0.0001, cpu_totals[frame] * 0.0001):
+        if cpu_columns and abs(cpu_exclusive[frame] - cpu_totals[frame]) > max(
+            0.0001, cpu_totals[frame] * 0.0001
+        ):
             raise ValueError("CPU scope accounting does not match the frame total")
     values = list(totals.values())
     ranked = [

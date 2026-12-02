@@ -56,9 +56,17 @@ def load_sequence(directory, scene):
     poses = np.array([[float(row[field]) for field in POSE_FIELDS] for row in rows])
     camera_fields = tuple(f"camera_{field}" for field in POSE_FIELDS)
     has_camera = all(field in rows[0] for field in camera_fields)
-    camera = np.array([[float(row[field]) for field in camera_fields] for row in rows]) if has_camera else poses
+    camera = (
+        np.array([[float(row[field]) for field in camera_fields] for row in rows])
+        if has_camera
+        else poses
+    )
     times = np.array([int(row["elapsed_ns"]) for row in rows], dtype=np.int64)
-    if not np.isfinite(poses).all() or not np.isfinite(camera).all() or not (np.diff(times) > 0).all():
+    if (
+        not np.isfinite(poses).all()
+        or not np.isfinite(camera).all()
+        or not (np.diff(times) > 0).all()
+    ):
         raise ValueError(f"Invalid camera or timestamps: {sequence}")
     matches = np.max(np.abs(camera - camera[-1]), axis=1) < 0.001
     first = next((index for index in range(count) if matches[index:].all()), count)
@@ -78,7 +86,9 @@ def load_sequence(directory, scene):
     def read_frame(index):
         with Image.open(sequence / f"{index:03}.png") as image:
             if image.size != FRAME_SIZE:
-                raise ValueError(f"Unexpected frame dimensions: {sequence}/{index:03}.png")
+                raise ValueError(
+                    f"Unexpected frame dimensions: {sequence}/{index:03}.png"
+                )
             return np.array(image.convert("RGB").crop(REGIONS[scene]), dtype=np.float32)
 
     tail = read_frame(count - 8)
@@ -89,26 +99,38 @@ def load_sequence(directory, scene):
         anchor += tail / 8
         second_moment += tail * tail / 8
     deviation = np.sqrt(np.maximum(second_moment - anchor * anchor, 0))
-    errors = np.array([np.abs(read_frame(index) - anchor).mean() for index in range(first, count)])
+    errors = np.array(
+        [np.abs(read_frame(index) - anchor).mean() for index in range(first, count)]
+    )
     baseline = float(np.median(errors[-8:]))
     threshold = max(2.0, baseline * 3)
-    settled = next((index for index in range(len(errors)) if (errors[index:] <= threshold).all()), None)
-    elapsed = [(int(row["elapsed_ns"]) - int(rows[first]["elapsed_ns"])) / 1_000_000 for row in rows[first:]]
-    return {
-        "pose": poses[-1].tolist(),
-        "camera_pose": camera[-1].tolist(),
-        "camera_source": "render_camera" if has_camera else "legacy_player",
-        "first_matched_frame": first,
-        "frames": count,
-        "distinct_player_poses": int(np.unique(poses, axis=0).shape[0]),
-        "capture_interval_median_ms": float(np.median(np.diff(times)) / 1_000_000),
-        "baseline_mean_error": baseline,
-        "settling_threshold": threshold,
-        "settled_after_frames": settled,
-        "settled_after_ms": elapsed[settled] if settled is not None else None,
-        "mean_errors": errors.tolist(),
-        "elapsed_ms": elapsed,
-    }, anchor, deviation
+    settled = next(
+        (index for index in range(len(errors)) if (errors[index:] <= threshold).all()),
+        None,
+    )
+    elapsed = [
+        (int(row["elapsed_ns"]) - int(rows[first]["elapsed_ns"])) / 1_000_000
+        for row in rows[first:]
+    ]
+    return (
+        {
+            "pose": poses[-1].tolist(),
+            "camera_pose": camera[-1].tolist(),
+            "camera_source": "render_camera" if has_camera else "legacy_player",
+            "first_matched_frame": first,
+            "frames": count,
+            "distinct_player_poses": int(np.unique(poses, axis=0).shape[0]),
+            "capture_interval_median_ms": float(np.median(np.diff(times)) / 1_000_000),
+            "baseline_mean_error": baseline,
+            "settling_threshold": threshold,
+            "settled_after_frames": settled,
+            "settled_after_ms": elapsed[settled] if settled is not None else None,
+            "mean_errors": errors.tolist(),
+            "elapsed_ms": elapsed,
+        },
+        anchor,
+        deviation,
+    )
 
 
 def material_comparison(scene, difference, reference_deviation, candidate_deviation):
@@ -116,14 +138,23 @@ def material_comparison(scene, difference, reference_deviation, candidate_deviat
     origin_x, origin_y, _, _ = REGIONS[scene]
     for material, bounds in MATERIAL_REGIONS.get(scene, {}).items():
         left, top, right, bottom = bounds
-        region = np.s_[top - origin_y:bottom - origin_y, left - origin_x:right - origin_x]
-        stable = np.maximum(reference_deviation[region], candidate_deviation[region]).max(axis=2) <= 1.5
+        region = np.s_[
+            top - origin_y : bottom - origin_y, left - origin_x : right - origin_x
+        ]
+        stable = (
+            np.maximum(reference_deviation[region], candidate_deviation[region]).max(
+                axis=2
+            )
+            <= 1.5
+        )
         values = difference[region][stable]
         output[material] = {
             "bounds": bounds,
             "stable_pixel_fraction": float(stable.mean()),
             "stable_mean_difference": float(values.mean()) if values.size else None,
-            "stable_p99_difference": float(np.quantile(values, 0.99)) if values.size else None,
+            "stable_p99_difference": float(np.quantile(values, 0.99))
+            if values.size
+            else None,
         }
     return output
 
@@ -134,7 +165,9 @@ def main():
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--pack", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scenes", choices=tuple(REGIONS), nargs="+", default=list(REGIONS))
+    parser.add_argument(
+        "--scenes", choices=tuple(REGIONS), nargs="+", default=list(REGIONS)
+    )
     args = parser.parse_args()
     digest = hashlib.sha256(args.pack.read_bytes()).hexdigest()
     configurations = []
@@ -142,33 +175,58 @@ def main():
         installed = directory / "shaderpacks/LumenWeave-Shaders-P5-Preview.zip"
         if hashlib.sha256(installed.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Wrong shader candidate in {directory}")
-        if "soundCategory_master:0.0" not in (directory / "options.txt").read_text(encoding="utf-8").splitlines():
+        if (
+            "soundCategory_master:0.0"
+            not in (directory / "options.txt").read_text(encoding="utf-8").splitlines()
+        ):
             raise ValueError(f"Master audio is not zero: {directory}")
         settings_path = installed.with_suffix(".zip.txt")
-        options = dict(line.split("=", 1) for line in settings_path.read_text(encoding="utf-8").splitlines()
-                       if "=" in line and not line.startswith("#"))
-        configurations.append({
-            "directory": str(directory),
-            "settings": options,
-            "mods": {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-                     for path in sorted((directory / "mods").glob("*.jar"))},
-            "resource_packs": {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-                               for path in sorted((directory / "resourcepacks").glob("*.zip"))},
-        })
-    differences = {key for key in configurations[0]["settings"].keys() | configurations[1]["settings"].keys()
-                   if configurations[0]["settings"].get(key) != configurations[1]["settings"].get(key)}
+        options = dict(
+            line.split("=", 1)
+            for line in settings_path.read_text(encoding="utf-8").splitlines()
+            if "=" in line and not line.startswith("#")
+        )
+        configurations.append(
+            {
+                "directory": str(directory),
+                "settings": options,
+                "mods": {
+                    path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in sorted((directory / "mods").glob("*.jar"))
+                },
+                "resource_packs": {
+                    path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in sorted((directory / "resourcepacks").glob("*.zip"))
+                },
+            }
+        )
+    differences = {
+        key
+        for key in configurations[0]["settings"].keys()
+        | configurations[1]["settings"].keys()
+        if configurations[0]["settings"].get(key)
+        != configurations[1]["settings"].get(key)
+    }
     if differences - {"AO_NEAR_RECONSTRUCTION", "GI_HISTORY_MODE"}:
         raise ValueError(f"Unpaired shader options: {sorted(differences)}")
     if configurations[0]["resource_packs"] != configurations[1]["resource_packs"]:
         raise ValueError("Unpaired material resource packs")
     results = {}
     for scene in args.scenes:
-        formats = [(directory / f"pbr-format-temporal-{scene}.txt").read_text(encoding="utf-8").strip()
-                   for directory in (args.reference, args.candidate)]
+        formats = [
+            (directory / f"pbr-format-temporal-{scene}.txt")
+            .read_text(encoding="utf-8")
+            .strip()
+            for directory in (args.reference, args.candidate)
+        ]
         if formats[0] != formats[1]:
             raise ValueError(f"Unpaired texture formats: {scene}")
-        reference, reference_image, reference_deviation = load_sequence(args.reference, scene)
-        candidate, candidate_image, candidate_deviation = load_sequence(args.candidate, scene)
+        reference, reference_image, reference_deviation = load_sequence(
+            args.reference, scene
+        )
+        candidate, candidate_image, candidate_deviation = load_sequence(
+            args.candidate, scene
+        )
         if reference["pose"] != candidate["pose"] or not np.allclose(
             reference["camera_pose"], candidate["camera_pose"], atol=0.001, rtol=0
         ):
@@ -181,14 +239,23 @@ def main():
             "settled_mean_difference": float(difference.mean()),
             "settled_p99_difference": float(np.quantile(difference, 0.99)),
             "settled_fraction_over_4": float((difference > 4).mean()),
-            "materials": material_comparison(scene, difference, reference_deviation, candidate_deviation),
+            "materials": material_comparison(
+                scene, difference, reference_deviation, candidate_deviation
+            ),
         }
-    args.output.write_text(json.dumps({
-        "candidate_sha256": digest,
-        "configurations": configurations,
-        "scope": "Eight-bit displayed RGB. Settling relative to each sequence tail; wind/rain and exposure also contribute. Not a linear radiance error bound or isolated ghosting score.",
-        "scenes": results,
-    }, indent=2) + "\n", encoding="utf-8")
+    args.output.write_text(
+        json.dumps(
+            {
+                "candidate_sha256": digest,
+                "configurations": configurations,
+                "scope": "Eight-bit displayed RGB. Settling relative to each sequence tail; wind/rain and exposure also contribute. Not a linear radiance error bound or isolated ghosting score.",
+                "scenes": results,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print(args.output)
 
 

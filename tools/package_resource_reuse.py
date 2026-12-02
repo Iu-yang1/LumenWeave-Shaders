@@ -43,10 +43,17 @@ def extension(path, target, major, version=VERSION):
         metadata = json.loads(archive.read("fabric.mod.json"))
         if metadata["version"] != version or metadata["depends"]["minecraft"] != target:
             raise ValueError(f"Unexpected extension identity: {path}")
-        for kernel in ("materialize_external_seeds", "patch_external_seeds", "publish_external_tiles"):
+        for kernel in (
+            "materialize_external_seeds",
+            "patch_external_seeds",
+            "publish_external_tiles",
+        ):
             archive.getinfo(f"lumenweave/{kernel}.comp")
         bytecode = archive.read("io/lumenweave/renderer/client/RendererExtension.class")
-        if bytecode[:4] != b"\xca\xfe\xba\xbe" or int.from_bytes(bytecode[6:8], "big") != major:
+        if (
+            bytecode[:4] != b"\xca\xfe\xba\xbe"
+            or int.from_bytes(bytecode[6:8], "big") != major
+        ):
             raise ValueError(f"Wrong Java bytecode target: {path}")
     return checked_archive(path)
 
@@ -55,22 +62,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extension-root", type=Path, required=True)
     parser.add_argument("--measurements", type=Path, required=True)
-    parser.add_argument("--version",default=VERSION)
-    parser.add_argument("--report",type=Path,default=ROOT/"RESOURCE-REUSE-20261127.md")
-    parser.add_argument("--readme",type=Path)
-    parser.add_argument("--extra-report",type=Path,action="append",default=[])
-    parser.add_argument("--output-name",default="LumenWeave-Resource-Reuse-Alpha6-Candidate")
+    parser.add_argument("--version", default=VERSION)
+    parser.add_argument(
+        "--report", type=Path, default=ROOT / "RESOURCE-REUSE-20261127.md"
+    )
+    parser.add_argument("--readme", type=Path)
+    parser.add_argument("--extra-report", type=Path, action="append", default=[])
+    parser.add_argument(
+        "--output-name", default="LumenWeave-Resource-Reuse-Alpha6-Candidate"
+    )
     args = parser.parse_args()
-    files = {"README.zh-CN.txt": args.readme.read_bytes() if args.readme else README.encode("utf-8"),
-             args.report.name: args.report.read_bytes(),
-             "measurements.json": args.measurements.read_bytes()}
+    files = {
+        "README.zh-CN.txt": args.readme.read_bytes()
+        if args.readme
+        else README.encode("utf-8"),
+        args.report.name: args.report.read_bytes(),
+        "measurements.json": args.measurements.read_bytes(),
+    }
     for extra in args.extra_report:
-        files[extra.name]=extra.read_bytes()
+        files[extra.name] = extra.read_bytes()
     preview = ROOT / "dist/LumenWeave-Shaders-P5-Preview.zip"
     files[preview.name] = checked_archive(preview)
-    measurements=json.loads(files["measurements.json"])
-    preview_digest=sha256(files[preview.name]).hexdigest()
-    if not any(preview_digest in item.get("shader_archive","").lower() for item in measurements["instances"]):
+    measurements = json.loads(files["measurements.json"])
+    preview_digest = sha256(files[preview.name]).hexdigest()
+    if not any(
+        preview_digest in item.get("shader_archive", "").lower()
+        for item in measurements["instances"]
+    ):
         raise ValueError("Measurements do not contain the packaged preview")
     for family in ("1.20.x", "1.21.x", "26.x"):
         path = ROOT / f"dist/LumenWeave-Shaders-MC-{family}.zip"
@@ -78,9 +96,13 @@ def main():
     for target, major in TARGETS.items():
         name = f"lumenweave-renderer-mc{target}-{args.version}.jar"
         path = args.extension_root / f"renderer-extension/build/{target}/libs/{name}"
-        files[f"optional-mods/{target}/{name}"] = extension(path, target, major,args.version)
+        files[f"optional-mods/{target}/{name}"] = extension(
+            path, target, major, args.version
+        )
     digests = {name: sha256(data).hexdigest() for name, data in sorted(files.items())}
-    files["SHA256SUMS.txt"] = "".join(f"{digest}  {name}\n" for name, digest in digests.items()).encode("utf-8")
+    files["SHA256SUMS.txt"] = "".join(
+        f"{digest}  {name}\n" for name, digest in digests.items()
+    ).encode("utf-8")
     output = ROOT / "dist" / f"{args.output_name}.zip"
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
         for name, data in sorted(files.items()):
@@ -92,7 +114,9 @@ def main():
             if sha256(archive.read(name)).hexdigest() != digest:
                 raise ValueError(f"Candidate readback mismatch: {name}")
     digest = sha256(output.read_bytes()).hexdigest()
-    output.with_suffix(".zip.sha256").write_text(f"{digest}  {output.name}\n", encoding="utf-8")
+    output.with_suffix(".zip.sha256").write_text(
+        f"{digest}  {output.name}\n", encoding="utf-8"
+    )
     print(output)
     print(f"SHA256: {digest}")
 

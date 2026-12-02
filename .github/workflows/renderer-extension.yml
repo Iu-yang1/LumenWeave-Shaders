@@ -94,5 +94,5 @@ jobs:
           persist-credentials: false
       - uses: scanaislop/aislop@34f42cbbaa346da8bd361add68e1d06d7e007182
         with:
-          version: "0.19.1"
+          version: "0.20.0"
           format: human

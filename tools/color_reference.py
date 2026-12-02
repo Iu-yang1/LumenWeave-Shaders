@@ -22,7 +22,9 @@ def encode_srgb(linear):
 
 def display_color(radiance, ev=0):
     exposed = tuple(max(channel, 0) * 2**ev for channel in radiance)
-    brightness = sum(channel * coefficient for channel, coefficient in zip(exposed, LUMA))
+    brightness = sum(
+        channel * coefficient for channel, coefficient in zip(exposed, LUMA)
+    )
     mapped = brightness / (1 + brightness)
     color = tuple(channel / (1 + brightness) for channel in exposed)
     peak = max(color)
@@ -33,7 +35,10 @@ def display_color(radiance, ev=0):
 
 
 def chart_rgb8(ev):
-    return [tuple(round(255 * channel) for channel in display_color(swatch, ev)) for swatch in SWATCHES]
+    return [
+        tuple(round(255 * channel) for channel in display_color(swatch, ev))
+        for swatch in SWATCHES
+    ]
 
 
 def main():

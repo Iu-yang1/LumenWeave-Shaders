@@ -1,13 +1,23 @@
 """Version target metadata and deterministic shader entry-point adaptation."""
+
 import re
 
 TARGETS = {
-    "1.20.x": {"minecraft": "1.20–1.20.6", "java": "17 (1.20–1.20.4), 21 (1.20.5–1.20.6)",
-               "loader": "matching Iris/Sodium; optional capabilities negotiated at runtime"},
-    "1.21.x": {"minecraft": "1.21–1.21.11", "java": "21",
-               "loader": "matching Iris/Sodium; explicit dimension mapping"},
-    "26.x": {"minecraft": "26.1–26.3", "java": "25",
-             "loader": "matching Iris/Sodium; OpenGL; modern indirect dispatch when supported"},
+    "1.20.x": {
+        "minecraft": "1.20–1.20.6",
+        "java": "17 (1.20–1.20.4), 21 (1.20.5–1.20.6)",
+        "loader": "matching Iris/Sodium; optional capabilities negotiated at runtime",
+    },
+    "1.21.x": {
+        "minecraft": "1.21–1.21.11",
+        "java": "21",
+        "loader": "matching Iris/Sodium; explicit dimension mapping",
+    },
+    "26.x": {
+        "minecraft": "26.1–26.3",
+        "java": "25",
+        "loader": "matching Iris/Sodium; OpenGL; modern indirect dispatch when supported",
+    },
 }
 ENTRY_SUFFIXES = (".fsh", ".vsh", ".csh")
 DIMENSION_DEFINES = {"world-1": "LW_DIMENSION_NETHER", "world1": "LW_DIMENSION_END"}
@@ -38,7 +48,11 @@ def adapt_members(members, target=None):
     result = dict(members)
     for name in sorted(members):
         parts = name.split("/")
-        if len(parts) == 3 and parts[1] in DIMENSION_DEFINES and name.endswith(ENTRY_SUFFIXES):
+        if (
+            len(parts) == 3
+            and parts[1] in DIMENSION_DEFINES
+            and name.endswith(ENTRY_SUFFIXES)
+        ):
             result[name] = dimension_entry(members, name, DIMENSION_DEFINES[parts[1]])
     if target == "1.20.x":
         # Legacy worldN mapping is recognized even by pre-dimension.properties Iris.
