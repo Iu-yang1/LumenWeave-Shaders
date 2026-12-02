@@ -20,7 +20,7 @@ struct PreparedSurface {
 
 PreparedSurface prepareSurface(vec3 albedo,Material material,vec3 normal,vec2 lightLevels,vec3 viewPosition) {
     #ifdef WET_SURFACES
-    vec2 wetResponse=wetFilmAndPuddle(normal,lightLevels,viewPosition);
+    vec2 wetResponse=wetMaterialResponse(normal,lightLevels,viewPosition,material);
     vec3 wetNormal=wetRippleNormalFromResponse(normal,viewPosition,material,wetResponse);
     wetSurfaceFromResponse(albedo,material,wetResponse);
     normal=wetNormal;
@@ -93,7 +93,7 @@ vec3 preparedSurfaceRadiance(PreparedSurface prepared,vec3 view,vec3 sun,vec2 li
 #endif
         float horizonWeight=smoothstep(-0.12, 0.08, reflected.y);
 #if BRDF_REUSE == 1
-        // Zero-weight environment is exactly zero; don't evaluate sky LUT.
+        // Skip the sky lookup when its weight is zero.
         vec3 environment=horizonWeight>0.0 ? mix(skyRadiance(reflected,sun),skyAmbient,material.roughness*material.roughness) : vec3(0.0);
 #else
         vec3 environment = mix(skyRadiance(reflected, sun), skyAmbient,
@@ -102,7 +102,8 @@ vec3 preparedSurfaceRadiance(PreparedSurface prepared,vec3 view,vec3 sun,vec2 li
         vec3 specularWeight = fresnel * (lightLevels.y * lightLevels.y)
             * material.occlusion * horizonWeight
             * mix(0.55, 1.0, shadow);
-        environmentContribution = environment * specularWeight;
+        environmentContribution = environment * specularWeight
+            + (1.0-horizonWeight)*f0*mix(0.27,0.50,material.roughness)*ambient;
         indirect += environmentContribution;
     } else {
         environmentContribution = f0 * mix(0.27, 0.50, material.roughness) * ambient;

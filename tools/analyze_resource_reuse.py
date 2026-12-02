@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from summarize_frames import summarize
+from summarize_gpu_stages import summarize as summarize_gpu
 
 
 def image_comparison(directory, left, right):
@@ -87,11 +88,10 @@ def analyze(directory,capture_pattern="capture-reuse_*.csv"):
         case["telemetry"] = telemetry(directory, timing)
         stages_path = directory / f"gpu-stages-{label}.csv"
         if stages_path.exists():
-            stages = {}
-            with stages_path.open(encoding="utf-8", newline="") as stream:
-                for row in csv.DictReader(stream):
-                    stages.setdefault(row["pass"], []).append(float(row["self_gpu_ms"]))
-            case["gpu_exclusive_ms"] = {name: statistics.mean(values) for name, values in stages.items()}
+            case["gpu_summary"] = summarize_gpu(stages_path)
+            case["gpu_exclusive_ms"] = {
+                row["stage"]: row["mean_self_ms"] for row in case["gpu_summary"]["stages"]
+            }
         seeds = directory / f"seeds-benchmark-{label}.bin"
         if seeds.exists():
             case["seed_sha256"] = hashlib.sha256(seeds.read_bytes()).hexdigest()

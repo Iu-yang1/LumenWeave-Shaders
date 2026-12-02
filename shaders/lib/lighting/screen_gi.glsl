@@ -88,12 +88,15 @@ ScreenBounce screenBounceRay(vec3 origin, vec3 direction, mat3 toView, vec3 sun,
                 if (confidence <= 0.0) {
                     break;
                 }
+#if LW_DEFERRED_DIAGNOSTIC == 11
+                return ScreenBounce(vec3(confidence),vec3(0.0),0.0);
+#else
                 vec3 albedo = texelFetch(colortex0, pixel, 0).rgb;
                 Material source = vanillaMaterial(int(materialDepth.y), albedo);
 #ifdef MC_TEXTURE_FORMAT_LAB_PBR_1_3
                 source = labMaterial(source, albedo, materialDepth.z, materialDepth.w);
 #endif
-#ifdef WET_SURFACES
+#if defined(WET_SURFACES) && LW_DEFERRED_DIAGNOSTIC != 14
                 wetSurface(albedo,source,hitNormal,geometry.zw,hitPosition);
 #endif
                 vec3 diffuse = albedo * (1.0 - source.metallic) * (1.0 - source.f0);
@@ -103,7 +106,7 @@ ScreenBounce screenBounceRay(vec3 origin, vec3 direction, mat3 toView, vec3 sun,
 #if defined(SCENE_SHADOWS) || defined(LW_VOXEL_DIFFUSE_ACTIVE)
                 vec3 worldPosition = (gbufferModelViewInverse * vec4(hitPosition, 1.0)).xyz;
 #endif
-#ifdef SCENE_SHADOWS
+#if defined(SCENE_SHADOWS) && LW_DEFERRED_DIAGNOSTIC != 12
                 if (hasSkylight && daylightWeight > 0.0) {
 #ifdef ADAPTIVE_SHADING
                     if(daylightWeight>0.025)
@@ -117,13 +120,14 @@ ScreenBounce screenBounceRay(vec3 origin, vec3 direction, mat3 toView, vec3 sun,
                 vec3 sky = max(ambientIrradiance(vec2(0.0, geometry.w), hitNormal.y, sun)
                     - vec3(ambientFloor()), vec3(0.0));
                 ScreenBounce hit = ScreenBounce(diffuse * (direct * daylightWeight / LW_PI + sky * (0.5 * source.occlusion)) * confidence, vec3(0.0), 0.0);
-#ifdef LW_VOXEL_DIFFUSE_ACTIVE
+#if defined(LW_VOXEL_DIFFUSE_ACTIVE) && LW_DEFERRED_DIAGNOSTIC != 13
                 vec3 blockLight = voxelIrradiance(worldPosition, hitNormal);
                 float strength = max(blockLight.r, max(blockLight.g, blockLight.b));
                 hit.blockConfidence = confidence * smoothstep(0.01, 0.12, strength);
                 hit.block = blockLight * diffuse * hit.blockConfidence * source.occlusion;
 #endif
                 return hit;
+#endif
             }
         }
         #if defined(LW_HIZ_ACTIVE) && HIZ_MODE == 2
@@ -136,6 +140,9 @@ ScreenBounce screenBounceRay(vec3 origin, vec3 direction, mat3 toView, vec3 sun,
 
 #include "/lib/lighting/scene_budget.glsl"
 ScreenBounce screenDiffuseBouncePair(vec3 viewPosition, vec3 normal, vec3 sun,int rayBudget,int pairPhase) {
+#if LW_DEFERRED_DIAGNOSTIC == 15
+    return ScreenBounce(vec3(0.0),vec3(0.0),0.0);
+#else
     float distanceFade = 1.0 - smoothstep(12.0, 30.0, -viewPosition.z);
     ScreenBounce bounce = ScreenBounce(vec3(0.0), vec3(0.0), 0.0);
     if (distanceFade <= 0.0) {
@@ -177,6 +184,7 @@ ScreenBounce screenDiffuseBouncePair(vec3 viewPosition, vec3 normal, vec3 sun,in
     bounce.block *= (0.5/float(rayCount)) * distanceFade;
     bounce.blockConfidence *= (1.0/float(rayCount)) * distanceFade;
     return bounce;
+#endif
 }
 
 ScreenBounce screenDiffuseBounceBudget(vec3 viewPosition,vec3 normal,vec3 sun,int rayBudget){return screenDiffuseBouncePair(viewPosition,normal,sun,rayBudget,0);}

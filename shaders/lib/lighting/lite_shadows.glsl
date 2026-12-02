@@ -67,6 +67,19 @@ float filteredReceiverShadow(vec2 uv,vec3 receiver,vec2 gradient,ivec2 resolutio
     // reference coordinates out of the per-texel comparison.
     vec2 receiverPixel=receiver.xy*vec2(resolution);
     vec2 gradientPixel=gradient/vec2(resolution);
+#ifdef LW_SHADOW_GATHER_AVAILABLE
+    if(all(greaterThanEqual(base,ivec2(0))) && all(lessThan(base,resolution-1))) {
+        vec4 depths=textureGather(shadowtex0,(vec2(base)+1.0)/vec2(resolution));
+        vec4 plane;
+        plane.w=receiver.z+dot(gradientPixel,vec2(base)+0.5-receiverPixel);
+        plane.z=receiver.z+dot(gradientPixel,vec2(base+ivec2(1,0))+0.5-receiverPixel);
+        plane.x=receiver.z+dot(gradientPixel,vec2(base+ivec2(0,1))+0.5-receiverPixel);
+        plane.y=receiver.z+dot(gradientPixel,vec2(base+ivec2(1,1))+0.5-receiverPixel);
+        vec4 visibility=step(plane,depths);
+        return mix(mix(visibility.w,visibility.z,fraction.x),
+            mix(visibility.x,visibility.y,fraction.x),fraction.y);
+    }
+#endif
     float ll=compareShadowPlaneTexel(receiverPixel,receiver.z,gradientPixel,base,resolution);
     float lr=compareShadowPlaneTexel(receiverPixel,receiver.z,gradientPixel,base+ivec2(1,0),resolution);
     float ul=compareShadowPlaneTexel(receiverPixel,receiver.z,gradientPixel,base+ivec2(0,1),resolution);

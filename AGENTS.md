@@ -8,4 +8,4 @@
 - Keep work logs local under `.codex/`. Obtain explicit approval before pushing or publishing.
 - Run game tests on isolated background desktops with `soundCategory_master:0.0`. Keep the user's foreground desktop and game settings untouched.
 
-- The `develop` branch owns AGENTS.md, tests, tools, experiments and technical audit notes. `main` is the distributed player-facing source. Publish only the public source tree and release archives; do not blindly merge development-only paths back into main. Run the complete validation suite before release. Iris parsing tests are mandatory in addition to GLSL compilation.
+- `main` owns the consolidated shader, optional renderer extension, tests, tools, experiments and technical audit notes. Keep local work logs, caches and build outputs out of Git. The canonical local checkout is `H:\iu_yang1\study\LumenWeave Shaders`. Run the complete validation suite before release. Iris parsing tests are mandatory in addition to GLSL compilation.

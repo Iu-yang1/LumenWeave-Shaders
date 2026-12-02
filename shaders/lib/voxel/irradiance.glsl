@@ -53,14 +53,6 @@ uniform vec3 cameraPositionFract;
 
 vec3 sampleVoxelIrradianceSlab(sampler3D field, vec3 relativePosition, vec3 normal, float offset,int slab) {
     vec3 cell = relativePosition + cameraPositionFract + vec3(float(LW_GRID_SIZE) * 0.5);
-    vec3 edge = min(cell, float(LW_GRID_SIZE) - cell);
-    float weight = smoothstep(0.8, 2.2, min(edge.x, min(edge.y, edge.z)));
-    // Outside the guaranteed reversed-culling sphere, prefer vanilla light.
-    float radius=float(LW_GRID_SIZE)*0.5;
-    weight *= 1.0-smoothstep(radius-5.0,radius-1.0,length(relativePosition));
-    if (weight <= 0.0) {
-        return vec3(0.0);
-    }
 #ifdef LW_VOXEL_INCREMENTAL_ACTIVE
     vec3 sampleCell=cell+normal*offset;
 #if defined(ADAPTIVE_SHADING) && !defined(LW_DIMENSION_END) && !defined(LW_DIMENSION_NETHER)
@@ -74,6 +66,15 @@ vec3 sampleVoxelIrradianceSlab(sampler3D field, vec3 relativePosition, vec3 norm
 #endif
     if((texelFetch(lwVoxelDirtySampler,tile+ivec3(96,0,0),0).r&4u)==0u) return vec3(0.0);
 #endif
+#endif
+    vec3 edge = min(cell, float(LW_GRID_SIZE) - cell);
+    float weight = smoothstep(0.8, 2.2, min(edge.x, min(edge.y, edge.z)));
+    float radius=float(LW_GRID_SIZE)*0.5;
+    weight *= 1.0-smoothstep(radius-5.0,radius-1.0,length(relativePosition));
+    if (weight <= 0.0) {
+        return vec3(0.0);
+    }
+#ifdef LW_VOXEL_INCREMENTAL_ACTIVE
     return sampleWrappedVoxelSlab(field,sampleCell,vec3(voxelCacheOrigin()),slab).rgb*weight;
 #else
     vec3 uv = (cell + normal * offset) / float(LW_GRID_SIZE);
@@ -97,10 +98,6 @@ void voxelDirectPair(vec3 relativePosition,vec3 normal,out vec3 history,out vec3
     history=vec3(0.0);target=vec3(0.0);
     float n=float(LW_GRID_SIZE),radius=n*0.5;
     vec3 cell=relativePosition+cameraPositionFract+vec3(radius);
-    vec3 edge=min(cell,n-cell);
-    float weight=smoothstep(0.8,2.2,min(edge.x,min(edge.y,edge.z)));
-    weight*=1.0-smoothstep(radius-5.0,radius-1.0,length(relativePosition));
-    if(weight<=0.0) return;
     vec3 sampleCell=cell+normal*0.52;
     bool readHistory=true,readTarget=true;
 #if defined(ADAPTIVE_SHADING) && !defined(LW_DIMENSION_END) && !defined(LW_DIMENSION_NETHER)
@@ -109,6 +106,10 @@ void voxelDirectPair(vec3 relativePosition,vec3 normal,out vec3 history,out vec3
     readTarget=(texelFetch(lwVoxelDirtySampler,tile+ivec3(96,0,0),0).r&4u)!=0u;
 #endif
     if(!readHistory && !readTarget) return;
+    vec3 edge=min(cell,n-cell);
+    float weight=smoothstep(0.8,2.2,min(edge.x,min(edge.y,edge.z)));
+    weight*=1.0-smoothstep(radius-5.0,radius-1.0,length(relativePosition));
+    if(weight<=0.0) return;
     vec3 p=mod(clamp(sampleCell,vec3(0.5),vec3(n-0.5))+vec3(voxelCacheOrigin()),n);
     if(all(greaterThanEqual(p,vec3(0.5))) && all(lessThanEqual(p,vec3(n-0.5)))){
         vec3 invSize=1.0/vec3(textureSize(lwVoxelLight,0));

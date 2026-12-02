@@ -9,7 +9,7 @@ import java.util.List;
 import org.lwjgl.opengl.GL33C;
 
 public final class GpuStageProfiler {
-    private record Scope(String name, int first, int last, List<Scope> children) {}
+    private record Scope(String name, int first, int last, List<Scope> children, long[] cpuTime) {}
     private record Frame(int number, Scope root) {}
     private static final ArrayDeque<Scope> stack = new ArrayDeque<>();
     private static final ArrayDeque<Frame> pending = new ArrayDeque<>();
@@ -37,7 +37,7 @@ public final class GpuStageProfiler {
                 label = request[0];
                 frame = 0;
                 rows.setLength(0);
-                rows.append("frame,pass,gpu_ms,self_gpu_ms\n");
+                rows.append("frame,pass,gpu_ms,self_gpu_ms,cpu_ms,self_cpu_ms\n");
             }
         }
         if (label != null && remaining > 0 && pending.size() < 64) {
@@ -54,7 +54,7 @@ public final class GpuStageProfiler {
     private static void push(String name) {
         int first = GL33C.glGenQueries();
         int last = GL33C.glGenQueries();
-        Scope scope = new Scope(name, first, last, new ArrayList<>());
+        Scope scope = new Scope(name, first, last, new ArrayList<>(), new long[]{System.nanoTime(), 0});
         if (!stack.isEmpty()) {
             stack.peek().children().add(scope);
         }
@@ -64,8 +64,13 @@ public final class GpuStageProfiler {
 
     public static void end() {
         if (stack.size() > 1) {
-            GL33C.glQueryCounter(stack.pop().last(), GL33C.GL_TIMESTAMP);
+            finish(stack.pop());
         }
+    }
+
+    private static void finish(Scope scope) {
+        GL33C.glQueryCounter(scope.last(), GL33C.GL_TIMESTAMP);
+        scope.cpuTime()[1] = System.nanoTime() - scope.cpuTime()[0];
     }
 
     public static void endFrame() throws IOException {
@@ -74,7 +79,7 @@ public final class GpuStageProfiler {
                 throw new IllegalStateException("Unbalanced GPU profiling scopes");
             }
             Scope root = stack.pop();
-            GL33C.glQueryCounter(root.last(), GL33C.GL_TIMESTAMP);
+            finish(root);
             pending.add(new Frame(frame++, root));
             remaining--;
         }
@@ -107,13 +112,17 @@ public final class GpuStageProfiler {
     private static void append(int number, Scope scope, String parent) {
         long inclusive = duration(scope);
         long children = 0;
+        long childCpu = 0;
         for (Scope child : scope.children()) {
             children += duration(child);
+            childCpu += child.cpuTime()[1];
         }
         String name = parent.isEmpty() ? scope.name() : parent + "/" + scope.name();
         rows.append(number).append(',').append(name).append(',')
             .append(inclusive / 1_000_000.0).append(',')
-            .append((inclusive - children) / 1_000_000.0).append('\n');
+            .append((inclusive - children) / 1_000_000.0).append(',')
+            .append(scope.cpuTime()[1] / 1_000_000.0).append(',')
+            .append((scope.cpuTime()[1] - childCpu) / 1_000_000.0).append('\n');
         for (Scope child : scope.children()) {
             append(number, child, name);
         }

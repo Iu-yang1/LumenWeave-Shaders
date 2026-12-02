@@ -1,6 +1,12 @@
 #ifndef LW_QUALITY_SETTINGS
 #define LW_QUALITY_SETTINGS
 
+#define SHADOW_GATHER 0 // [0 1]
+#if defined(MC_GL_ARB_texture_gather) && SHADOW_GATHER == 1
+#extension GL_ARB_texture_gather : enable
+#define LW_SHADOW_GATHER_AVAILABLE
+#endif
+
 //#define LITE_LIGHTING
 #define SCENE_SHADOWS
 #define DEFERRED_LIGHTING
@@ -19,7 +25,7 @@
 #define GI_HISTORY_MODE 0 // [0 1]
 #define GI_EDGE_RECONSTRUCTION 0 // [0 1 2]
 #define AO_NEAR_RECONSTRUCTION 0 // [0 1]
-#define LW_DEFERRED_DIAGNOSTIC 0 // [0 1 2 3 4 5 6 7 8 9 10]
+#define LW_DEFERRED_DIAGNOSTIC 0 // [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15]
 #define WEATHER_COUPLING 1 // [0 1]
 #define WIND_DIRECTION 35.0 // [0.0 35.0 90.0 135.0 180.0 225.0 270.0 315.0]
 #define WIND_GUSTS 0.65 // [0.0 0.35 0.65 1.0]

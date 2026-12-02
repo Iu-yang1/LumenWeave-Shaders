@@ -44,6 +44,11 @@ vec2 wetFilmAndPuddle(vec3 normal,vec2 lightLevels,vec3 viewPosition) {
 float wetPuddle(vec3 normal,vec2 lightLevels,vec3 viewPosition) {
     return wetFilmAndPuddle(normal,lightLevels,viewPosition).y;
 }
+vec2 wetMaterialResponse(vec3 normal,vec2 lightLevels,vec3 viewPosition,Material material) {
+    if(material.metallic>0.5 || max(material.emission.r,max(material.emission.g,material.emission.b))>0.001)
+        return vec2(0.0);
+    return wetFilmAndPuddle(normal,lightLevels,viewPosition);
+}
 vec3 wetRippleNormalFromResponse(vec3 normal,vec3 viewPosition,Material material,vec2 response) {
 #if RAIN_RIPPLES > 0
     if(rainStrength<=0.001 || material.metallic>0.5 || material.roughness<0.18 || normal.y<0.91 ||
@@ -58,7 +63,13 @@ vec3 wetRippleNormalFromResponse(vec3 normal,vec3 viewPosition,Material material
     return normal;
 }
 vec3 wetRippleNormal(vec3 normal,vec2 lightLevels,vec3 viewPosition,Material material) {
+#if RAIN_RIPPLES > 0
+    if(rainStrength<=0.001 || material.metallic>0.5 || material.roughness<0.18 || normal.y<0.91 ||
+        max(material.emission.r,max(material.emission.g,material.emission.b))>0.001) return normal;
     return wetRippleNormalFromResponse(normal,viewPosition,material,wetFilmAndPuddle(normal,lightLevels,viewPosition));
+#else
+    return normal;
+#endif
 }
 void wetSurfaceFromResponse(inout vec3 albedo,inout Material material,vec2 response) {
     if(!hasSkylight || wetness<=0.001 || material.metallic>0.5 || max(material.emission.r,max(material.emission.g,material.emission.b))>0.001) return;
@@ -75,7 +86,7 @@ void wetSurfaceFromResponse(inout vec3 albedo,inout Material material,vec2 respo
 }
 
 void wetSurface(inout vec3 albedo,inout Material material,vec3 normal,vec2 lightLevels,vec3 viewPosition) {
-    wetSurfaceFromResponse(albedo,material,wetFilmAndPuddle(normal,lightLevels,viewPosition));
+    wetSurfaceFromResponse(albedo,material,wetMaterialResponse(normal,lightLevels,viewPosition,material));
 }
 
 #endif

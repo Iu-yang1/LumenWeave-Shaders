@@ -90,6 +90,23 @@ class ConvergenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "accounting"):
                 summarize(path)
 
+    def test_cpu_scope_accounting_and_driver_wall_time(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "capture.csv"
+            with path.open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(("frame", "pass", "gpu_ms", "self_gpu_ms", "cpu_ms", "self_cpu_ms"))
+                writer.writerows(((0, "__frame__", 5, 1, 2, 0.5),
+                                  (0, "__frame__/deferred", 4, 4, 1.5, 1.5)))
+            report = summarize(path)
+            self.assertEqual(report["mean_cpu_ms"], 2)
+            stage = next(row for row in report["stages"] if row["stage"].endswith("/deferred"))
+            self.assertEqual(stage["mean_self_cpu_ms"], 1.5)
+            with path.open("a") as stream:
+                stream.write("0,__frame__/overlap,0,0,1,1\n")
+            with self.assertRaisesRegex(ValueError, "CPU scope accounting"):
+                summarize(path)
+
 
 if __name__ == "__main__":
     unittest.main()

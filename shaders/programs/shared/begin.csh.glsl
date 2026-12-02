@@ -14,7 +14,10 @@ shared bool clearTile;
 void main() {
     if (gl_LocalInvocationIndex == 0u) {
 #ifdef LW_EXTERNAL_VOXEL_ACTIVE
-        if(all(equal(gl_WorkGroupID,uvec3(0)))) imageStore(lwVoxelOccupancy,lwExternalSeedFlagAddress(),uvec4(0u));
+        if(all(equal(gl_WorkGroupID,uvec3(0)))) {
+            imageStore(lwVoxelOccupancy,lwExternalSeedFlagAddress(),uvec4(0u));
+            imageStore(lwVoxelOccupancy,lwWorldColumnAddress(1),uvec4(0u));
+        }
 #endif
         #ifdef LW_GPU_COMPACTION
         if(all(equal(gl_WorkGroupID,uvec3(0)))) {

@@ -16,7 +16,7 @@ vec3 rainGeometry(vec3 viewPosition,vec3 normal){
     vec3 cell=relative+cameraPositionFract+vec3(radius);
     ivec2 p=ivec2(floor(cell.xz+normal.xz*0.08));
     vec4 c=rainColumn(p);
-    if(c.x<0.0 || cell.y<c.z || cell.y>c.y) return vec3(1.0,0.0,0.0);
+    if((c.x<0.0 && c.w<0.5) || cell.y<c.z || cell.y>c.y) return vec3(1.0,0.0,0.0);
     // A known opaque voxel strictly above this surface blocks vertical rain.
     // Blend near cache limits; missing voxels never prove an open sky.
     float exposed=1.0-coverage*smoothstep(0.12,0.70,c.x-cell.y);
@@ -26,7 +26,7 @@ vec3 rainGeometry(vec3 viewPosition,vec3 normal){
     float lower=0.0,higher=0.0,known=0.0;
     for(int i=0;i<4;++i){
         vec4 neighbor=rainColumn(p+offsets[i]);
-        if(neighbor.x<0.0) continue;
+        if(neighbor.x<0.0 && neighbor.w<0.5) continue;
         known+=1.0;
         lower+=smoothstep(0.25,0.75,c.x-neighbor.x);
         higher+=smoothstep(0.25,0.75,neighbor.x-c.x);

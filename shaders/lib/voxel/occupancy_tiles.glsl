@@ -13,5 +13,9 @@ ivec3 lwExternalSeedFlagAddress() {
     const int n=VOXEL_GRID_SIZE;
     return ivec3(0,0,n+(n+63)/64);
 }
+ivec3 lwWorldColumnAddress(int index) {
+    const int n=VOXEL_GRID_SIZE;
+    return ivec3(index%n,index/n,n+(n+63)/64);
+}
 #endif
 #endif
