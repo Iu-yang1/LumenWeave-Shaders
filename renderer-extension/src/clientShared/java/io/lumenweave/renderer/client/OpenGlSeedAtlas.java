@@ -24,6 +24,8 @@ public final class OpenGlSeedAtlas implements RendererBackend {
     private final Set<SectionStore.Key> pendingSections=new HashSet<>();
     private int lastPatchedBricks;
     private boolean brickListDirty=true;
+    private WorldColumns.Snapshot uploadedColumns;
+    private int columnTarget;
     public OpenGlSeedAtlas(){
         texture=glCreateTextures(GL_TEXTURE_3D);
         glTextureStorage3D(texture,1,GL_R16UI,SeedAtlasLayout.SIDE,SeedAtlasLayout.SIDE,SeedAtlasLayout.SIDE);
@@ -33,6 +35,21 @@ public final class OpenGlSeedAtlas implements RendererBackend {
     }
     private void clear(){glClearTexImage(texture,0,GL_RED_INTEGER,GL_UNSIGNED_SHORT,(ShortBuffer)null);}
     public static int width(int texture){return glGetTextureLevelParameteri(texture,0,GL_TEXTURE_WIDTH);}
+    public void publishWorldColumns(int occupancy,WorldColumns.Snapshot snapshot){
+        try(var unpack=new PixelTransfer(false)){
+        int size=snapshot.window().size();
+        int plane=new IncrementalSeedLayout(size).flag();
+        if(columnTarget!=occupancy||uploadedColumns!=snapshot){
+            int[] words=WorldColumns.uploadRows(snapshot);
+            glTextureSubImage3D(occupancy,0,0,0,plane,size,words.length/size,1,
+                GL_RED_INTEGER,GL_UNSIGNED_INT,words);
+            glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+            columnTarget=occupancy;uploadedColumns=snapshot;
+        }
+        glClearTexSubImage(occupancy,0,1,0,plane,1,1,1,GL_RED_INTEGER,GL_UNSIGNED_INT,new int[]{WorldColumns.MAGIC});
+        glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT|GL_TEXTURE_FETCH_BARRIER_BIT);
+        }
+    }
     public static int depth(int texture){return glGetTextureLevelParameteri(texture,0,GL_TEXTURE_DEPTH);}
     @Override public Capabilities capabilities(){return new Capabilities(Api.OPENGL,Set.of(Feature.SECTION_SEEDS),0);}
     @Override public Receipt uploadSeeds(SectionStore.Delta d){

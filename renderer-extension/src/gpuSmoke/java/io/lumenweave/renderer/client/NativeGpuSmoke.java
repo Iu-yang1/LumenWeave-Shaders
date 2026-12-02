@@ -30,13 +30,108 @@ public final class NativeGpuSmoke {
             glfwMakeContextCurrent(window);GL.createCapabilities();
             System.out.println("GL renderer: "+glGetString(GL_RENDERER)+"; version: "+glGetString(GL_VERSION));
             check(OpenGlFeatures.seedBridge(GL.getCapabilities()),"seed bridge features");
-            coordinateWrapping();seedAtlas();materializeSeeds();incrementalSeeds();depthPages();pagePipeline();indirect();
+            coordinateWrapping();seedAtlas();materializeSeeds();incrementalSeeds();worldColumns();depthPages();pagePipeline();indirect();
             check(glGetError()==GL_NO_ERROR,"GL error");
             System.out.println("Native GPU: seed atlas, depth pages, virtual page lifecycle and indirect draws passed");
         }finally{
             if(window!=0)glfwDestroyWindow(window);
             glfwTerminate();
         }
+    }
+    static void worldColumns()throws IOException{
+        Path shaderRoot=Path.of(System.getProperty("lumenweave.shaderRoot","../shaders"));
+        String addresses=Files.readString(shaderRoot.resolve("lib/voxel/occupancy_tiles.glsl"));
+        String columns=Files.readString(shaderRoot.resolve("lib/weather/external_columns.glsl"))
+            .replace("#include \"/lib/voxel/occupancy_tiles.glsl\"","");
+        for(int size:new int[]{32,64,96,128}){
+            var layout=new IncrementalSeedLayout(size);
+            int texture=glCreateTextures(GL_TEXTURE_3D);
+            glTextureStorage3D(texture,1,GL_R32UI,size,size,layout.depth());
+            glClearTexImage(texture,0,GL_RED_INTEGER,GL_UNSIGNED_INT,new int[]{0});
+            int data=buffer(new int[size*size]);
+            int program=programSource("#version 430 core\n#define LW_EXTERNAL_VOXEL_ACTIVE\n"+
+                "#define VOXEL_GRID_SIZE "+size+"\n#define LW_GRID_SIZE "+size+"\n"+
+                "layout(local_size_x=8,local_size_y=8) in;\n"+
+                "layout(r32ui,binding=0) readonly uniform uimage3D lwVoxelOccupancy;\n"+
+                addresses+"\n"+columns+"\n"+
+                "layout(std430,binding=0) buffer Results {int values[];};\n"+
+                "void main(){initializeWorldColumns();ivec2 column=ivec2(gl_GlobalInvocationID.xy);"+
+                "bool known;float top=externalColumnTop(column,known);"+
+                "values[column.x+LW_GRID_SIZE*column.y]=known?int(top)+2:0;}");
+            try(var atlas=new OpenGlSeedAtlas()){
+                var store=new WorldColumns();
+                store.reset(0x100000011L);
+                var window=new SectionStore.Window(-size/2,40,-size/2,size);
+                WorldColumns.Source source=key->{
+                    if(key.x()==0&&key.z()==0)return null;
+                    int[] heights=new int[256];
+                    Arrays.fill(heights,key.x()<0?(key.z()<0?1000:-1000):44);
+                    return heights;
+                };
+                var snapshot=store.update(window,source);
+                glBindImageTexture(0,texture,0,true,0,GL_READ_ONLY,GL_R32UI);
+                glUseProgram(program);
+                int camera=glGetUniformLocation(program,"cameraPositionInt");
+                glUniform3i(camera,0,40+size/2,0);
+                int unpackBuffer=buffer(new int[8]);
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpackBuffer);
+                glPixelStorei(GL_UNPACK_ROW_LENGTH,size+4);
+                glPixelStorei(GL_UNPACK_SKIP_ROWS,2);
+                atlas.publishWorldColumns(texture,snapshot);
+                check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING)==unpackBuffer
+                    &&glGetInteger(GL_UNPACK_ROW_LENGTH)==size+4&&glGetInteger(GL_UNPACK_SKIP_ROWS)==2,
+                    "world column unpack state restoration");
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+                glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+                glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+                glDeleteBuffers(unpackBuffer);
+                checkWorldColumns(program,data,size,snapshot,true);
+                glUniform3i(camera,1,40+size/2,0);
+                checkWorldColumns(program,data,size,snapshot,false);
+                glUniform3i(camera,0,40+size/2,0);
+                glClearTexSubImage(texture,0,1,0,layout.flag(),1,1,1,
+                    GL_RED_INTEGER,GL_UNSIGNED_INT,new int[]{0});
+                glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+                checkWorldColumns(program,data,size,snapshot,false);
+                atlas.publishWorldColumns(texture,snapshot);
+                checkWorldColumns(program,data,size,snapshot,true);
+                store.invalidate(new WorldColumns.Key(-1,-1));
+                snapshot=store.update(window,key->{
+                    int[] heights=source.read(key);
+                    if(key.x()==-1&&key.z()==-1)Arrays.fill(heights,42);
+                    return heights;
+                });
+                atlas.publishWorldColumns(texture,snapshot);
+                checkWorldColumns(program,data,size,snapshot,true);
+                store.reset(0x200000011L);
+                snapshot=store.update(window,key->null);
+                atlas.publishWorldColumns(texture,snapshot);
+                checkWorldColumns(program,data,size,snapshot,true);
+                IntBuffer header=MemoryUtil.memAllocInt(16);
+                try{
+                    glGetTextureSubImage(texture,0,0,0,layout.flag(),16,1,1,
+                        GL_RED_INTEGER,GL_UNSIGNED_INT,header);
+                    check(header.get(1)==WorldColumns.MAGIC&&header.get(6)==17&&header.get(7)==2
+                        &&header.get(8)==snapshot.generation()&&header.get(12)==size*size,
+                        "world identity, generation and missing header");
+                }finally{MemoryUtil.memFree(header);}
+            }finally{
+                glUseProgram(0);glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,0);
+                glBindImageTexture(0,0,0,true,0,GL_READ_ONLY,GL_R32UI);
+                glDeleteProgram(program);glDeleteBuffers(data);glDeleteTextures(texture);
+            }
+            System.out.println("World columns "+size+": production decode, window, edits, missing, reset and republish passed");
+        }
+    }
+    static void checkWorldColumns(int program,int data,int size,WorldColumns.Snapshot snapshot,boolean valid){
+        glUseProgram(program);glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,data);
+        glDispatchCompute(size/8,size/8,1);
+        glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT|GL_BUFFER_UPDATE_BARRIER_BIT);
+        int[] actual=read(data,size*size);
+        for(int localZ=0;localZ<size;localZ++)for(int localX=0;localX<size;localX++)
+            check(actual[localX+size*localZ]==(valid?WorldColumns.code(snapshot,localX,localZ):0),
+                "world column GPU value "+localX+","+localZ);
+        check(glGetError()==GL_NO_ERROR,"world column GL error");
     }
     static void coordinateWrapping()throws IOException{
         String helper=Files.readString(Path.of("../shaders/lib/voxel/cache_coordinates.glsl"));

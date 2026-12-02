@@ -53,7 +53,7 @@ bootstrap; the Sodium shadow-traversal cache remains specific to 26.1.2.
 - No shader preset changes and no automatic bypass. Reference backend explicitly cannot acknowledge shader visibility.
 
 ## Build
-From this directory, use JDK 25 and Gradle 9.4.0:
+From this directory, use JDK 25 and Gradle 9.8.0:
 ```sh
 gradle clean build coreRegression
 ```
@@ -132,3 +132,49 @@ measured about 158 FPS. Disabling SSGI in the earlier baseline reached about
 249 FPS as a bottleneck diagnostic;
 this does not satisfy full Extreme quality. Independent seeds have not shown
 a reliable FPS gain in this fixture. No 240 FPS acceptance is claimed.
+
+## Alpha.8 world column interface
+
+The optional independent-seed producer also publishes vertical weather exposure
+from loaded chunks' `MOTION_BLOCKING` heightmap. This follows Minecraft's
+geometric rain-blocking rule; it is not a model of radiometric skylight,
+transmission through glass, or cloud shadows. A roof above the voxel window can
+therefore block rain without being present in the local voxel texture.
+
+World lifecycle identity, generation, epoch and the exact camera-centered window
+travel with each immutable snapshot. Chunk replacement, unload, block changes
+at any height and world changes invalidate the relevant cache. Missing chunks
+remain unknown and are retried; unknown never means open sky. Stationary,
+complete snapshots reuse the cached payload without rereading chunk heightmaps.
+
+The interface uses the existing occupancy flag plane at
+`z = size + ceil(size / 64)` and allocates no new Iris image. Its unsigned words
+are laid out as follows:
+
+| Word | Meaning |
+| --- | --- |
+| 0 | Existing external seed receipt; unchanged |
+| 1 | Versioned validity magic `0x4c574301`, published last |
+| 2 | Grid size: 32, 64, 96 or 128 |
+| 3–5 | Signed window origin x/y/z, stored as 32-bit words |
+| 6–7 | World lifecycle identity, low/high words |
+| 8–9 | Generation, low/high words |
+| 10–11 | Epoch, low/high words |
+| 12–13 | Missing/known column counts |
+| 14–15 | Payload offset 16 / reserved |
+| 16 onward | Four column codes per word, least significant byte first |
+
+Code zero is unknown. Nonzero codes encode
+`clamp(firstAvailableHeight - windowY, -1, size + 1) + 2`.
+Code one proves open space above a surface below the window; `size + 3`
+identifies a blocker above the window. Consumers validate magic, size, origin,
+nonzero identity/generation and payload offset before decoding. Each frame's
+begin stage clears the validity word; the producer republishes only after its
+payload and GL barriers are complete. An absent, old or interrupted producer
+therefore falls back to the shader's original local-column scan. Disabling the
+bridge retains standalone operation and does not depend on this protocol.
+
+The separate native GPU test checks production shader decoding, mismatch,
+missing data, edits, world reset and republishing at every supported grid size.
+The virtual shadow page experiments remain separate from Iris shadow drawing;
+Alpha.8 does not cache entire shadow maps or skip dynamic caster submissions.

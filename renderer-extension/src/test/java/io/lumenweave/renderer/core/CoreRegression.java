@@ -8,7 +8,8 @@ public final class CoreRegression {
     public static void main(String[] args){
         sections(); stationarySections(); drawLists(); shadows(); pages(); backend(); randomized(); atlas(); framePlanner(); seedPatches();
         seedPalette();
-        System.out.println("Renderer core: 11 regression groups passed");
+        WorldColumnsRegression.run();
+        System.out.println("Renderer core: 12 regression groups passed");
     }
     static void seedPalette(){
         int[] reads={0};

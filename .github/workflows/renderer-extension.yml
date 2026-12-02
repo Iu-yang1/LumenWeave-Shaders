@@ -1,7 +1,9 @@
 name: Renderer Extension
 on:
   push:
-    branches: [feature/renderer-extension]
+    branches: [main, feature/renderer-extension]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,7 +45,7 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.4.0'
+          gradle-version: '9.8.0'
       - name: Compile client mod and regression
         working-directory: renderer-extension
         run: gradle --no-daemon -Ptarget=${{ matrix.minecraft }} clean build coreRegression
@@ -61,7 +63,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update -qq && sudo apt-get install -y glslang-tools
-      - run: python -m unittest discover -s tests -v
+      - run: |
+          python -m pip install --requirement tools/requirements-analysis.txt
+          python -m unittest discover -s tests -v
       - run: python -u tools/check_shaders.py --v4-focused
   native-gl:
     runs-on: ubuntu-24.04
@@ -74,7 +78,7 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.4.0'
+          gradle-version: '9.8.0'
       - name: Install Mesa and virtual display
         run: sudo apt-get update -qq && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libglx-mesa0
       - name: Run native GL regressions
