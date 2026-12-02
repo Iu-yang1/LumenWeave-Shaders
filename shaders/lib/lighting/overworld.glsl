@@ -5,7 +5,8 @@ const float sunPathRotation = -30.0;
 
 uniform mat4 gbufferModelViewInverse;
 uniform vec3 sunPosition;
-uniform float rainStrength;
+#include "/lib/weather/state.glsl"
+#define rainStrength lwRain
 uniform bool hasSkylight;
 uniform bool hasCeiling;
 uniform float ambientLight;
@@ -59,15 +60,33 @@ vec3 worldDirection(vec3 viewDirection) {
     return mat3(gbufferModelViewInverse) * viewDirection;
 }
 
+#ifdef LW_FRAME_LIGHTING_VERTEX
+flat out vec3 lwFrameSun;
+flat out vec3 lwFrameDirect;
+flat out vec2 lwFrameWeights;
+#elif defined(LW_FRAME_LIGHTING_FRAGMENT)
+flat in vec3 lwFrameSun;
+flat in vec3 lwFrameDirect;
+flat in vec2 lwFrameWeights;
+#endif
+
 vec3 sunDirection() {
+#ifdef LW_FRAME_LIGHTING_FRAGMENT
+    return lwFrameSun;
+#else
     if (!hasSkylight) {
         return vec3(0.0, 1.0, 0.0);
     }
     return normalize(worldDirection(sunPosition));
+#endif
 }
 
 float daylight(vec3 sun) {
+#ifdef LW_FRAME_LIGHTING_FRAGMENT
+    return lwFrameWeights.x;
+#else
     return hasSkylight ? smoothstep(-0.16, 0.18, sun.y) : 0.0;
+#endif
 }
 
 vec3 sunTint(vec3 sun) {
@@ -75,6 +94,9 @@ vec3 sunTint(vec3 sun) {
 }
 
 vec3 celestialIrradiance(vec3 sun) {
+#ifdef LW_FRAME_LIGHTING_FRAGMENT
+    return lwFrameDirect;
+#else
     if (!hasSkylight) {
         return vec3(0.0);
     }
@@ -85,6 +107,15 @@ vec3 celestialIrradiance(vec3 sun) {
     }
 #endif
     return (sun.y >= 0.0 ? sunTint(sun) * 5.4 : vec3(0.095, 0.13, 0.20)) * SUNLIGHT_STRENGTH;
+#endif
+}
+
+float celestialVisibility(vec3 sun) {
+#ifdef LW_FRAME_LIGHTING_FRAGMENT
+    return lwFrameWeights.y;
+#else
+    return hasSkylight ? smoothstep(0.0, 0.18, abs(sun.y)) * mix(1.0, 0.19, rainStrength) : 0.0;
+#endif
 }
 
 float dimensionFogDensity(vec3 direction) {
@@ -154,14 +185,33 @@ float ambientFloor() {
     return (hasSkylight ? 0.010 : 0.008) * DARK_AMBIENT * AMBIENT_STRENGTH;
 }
 
+// Real SH Y00 and Y10 evaluated in a folded coefficient representation.
+// For the existing affine, axisymmetric diffuse lobe, l<=1 is exact:
+// c00*Y00+c10*Y10 = constant + up*slope. No per-pixel quadrature.
+vec3 diffuseSH1(vec3 amplitude,float constantTerm,float verticalTerm,float up){
+    return amplitude*(constantTerm+verticalTerm*up);
+}
 vec3 ambientIrradiance(vec2 light, float up, vec3 sun) {
     float sky = light.y * light.y * mix(DARK_AMBIENT,1.0,light.y);
     if (!hasSkylight) {
+#if DIFFUSE_SH == 1
+        vec3 environment=hasCeiling ?
+            diffuseSH1(mix(vec3(0.038,0.022,0.016),vec3(0.14,0.085,0.06),clamp(ambientLight*8.0,0.0,1.0))*NETHER_AMBIENT,0.775,0.225,up):
+            diffuseSH1(vec3(0.075,0.065,0.115)*END_AMBIENT,0.775,0.225,up);
+#else
         vec3 environment = hasCeiling ? netherEnvironment(up) : endEnvironment(up);
+#endif
         return vec3(ambientFloor()) + environment * (hasCeiling ? 0.48 : 0.38) * DARK_AMBIENT * AMBIENT_STRENGTH
             + blockLightIrradiance(light.x);
     }
-    vec3 hemisphere = overworldEnvironment(up, daylight(sun));
+    float day=daylight(sun);
+#if DIFFUSE_SH == 1
+    vec3 amplitude=mix(vec3(0.037,0.045,0.067),vec3(0.19,0.25,0.34),day)*mix(1.0,1.20,rainStrength*day);
+    vec3 hemisphere=diffuseSH1(amplitude,0.62,0.38,up);
+#else
+    vec3 hemisphere=overworldEnvironment(up,day);
+#endif
+    hemisphere = mix(hemisphere, mix(vec3(0.025,0.031,0.041),vec3(0.30,0.34,0.39),day),rainStrength*0.62);
     return vec3(ambientFloor()) + sky * hemisphere * 0.82 * AMBIENT_STRENGTH
         + blockLightIrradiance(light.x);
 }

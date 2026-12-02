@@ -55,7 +55,7 @@ float cachedCloudDensity(vec3 position,float detail) {
     float h=(position.y-156.0)/18.0;
     float layer=smoothstep(0.0,0.24,h)*(1.0-smoothstep(0.55,1.0,h));
     if(layer<=0.0) return 0.0;
-    vec2 shape=cloudShapeAt(position.xz+frameTimeCounter*vec2(1.1,0.40));
+    vec2 shape=cloudShapeAt(cloudWindPosition(position.xz,frameTimeCounter));
     return layer*smoothstep(mix(0.48,0.34,rainStrength),0.78,shape.x+mix(0.05,shape.y,detail));
 }
 #endif
@@ -76,7 +76,7 @@ float cloudSolarOpticalDepth(vec3 position,float detail) {
 #endif
 }
 
-vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistance) {
+vec4 cloudVolumeTransferBudget(vec3 origin,vec3 direction,vec3 sun,float maxDistance,float fallbackRate) {
     if (!hasSkylight) {
         return vec4(0.0,0.0,0.0,1.0);
     }
@@ -110,9 +110,24 @@ vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistanc
     // Inside/near the layer, never reduce the existing maximum.
     steps=start<18.0 ? CLOUD_STEPS : clamp(int(ceil(span/targetStep)),min(4,CLOUD_STEPS),CLOUD_STEPS);
 #endif
+#if MULTIRATE_VOLUME > 0 && LW_DIMENSION_BUDGET != 0
+    // Distant, smoothly varying density needs fewer quadrature points.
+    // Near/inside cloud layers keep the original budget.
+    float farRate=smoothstep(64.0,192.0,start);
+    float fraction=mix(1.0,MULTIRATE_VOLUME==2?0.50:0.75,farRate);
+    steps=min(steps,max(min(4,CLOUD_STEPS),int(ceil(float(steps)*fraction))));
+#endif
+    // A failed spatial reconstruction still samples the current ray.
+    // Only distant cloud layers use the lower fallback integration rate.
+    if(fallbackRate<1.0 && start>=48.0)
+        steps=min(steps,max(min(4,CLOUD_STEPS),int(ceil(float(steps)*fallbackRate))));
     float stepSize = span / float(steps);
     float day = daylight(sun);
     vec3 tint = sunTint(sun);
+    float directWeight=(1.0-rainStrength)*(1.0-rainStrength);
+    vec3 cloudAmbient=mix(vec3(0.41,0.48,0.58),vec3(0.34,0.38,0.43),rainStrength);
+    vec3 solarTint=tint*(0.58*directWeight);
+    float weatherAttenuation=1.0-rainStrength*0.28;
     float transmission = 1.0;
     vec3 scattering = vec3(0.0);
     float detail=1.0;
@@ -120,10 +135,11 @@ vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistanc
     // Fade the highest octave only when the ray or pixel footprint
     // undersamples its ~11.8-block lattice and the cloud is distant.
     float rayFootprint=length(direction.xz)*stepSize;
-    float pixelFootprint=2.0*abs(gbufferProjectionInverse[1][1])*start/max(float(textureSize(depthtex0,0).y),1.0);
+    float pixelFootprint=2.0*abs(gbufferProjectionInverse[1][1])*start/max(float(lwRasterSize(depthtex0).y),1.0);
     detail=1.0-smoothstep(128.0,400.0,start)*smoothstep(0.25,0.65,max(rayFootprint,pixelFootprint)*0.085);
 #endif
     vec3 rayStep=direction*stepSize;
+    float rayStepLength=stepSize; // direction is normalized by volumeRay
     vec3 point=origin+direction*(start+0.5*stepSize);
     float previousDensity=-1.0;
     float previousLight=1.0;
@@ -157,12 +173,14 @@ vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistanc
         float opacity = 1.0 - exp(-density * stepSize * 0.15);
         vec3 radiance=vec3(0.044,0.052,0.074);
         if(day>0.0) {
-            float light;
+            float light=0.0;
+            // No solar shadow-density lookup when the direct term is exactly zero.
+            if(directWeight>0.0) {
 #if CLOUD_LIGHT_REUSE == 1 && LW_DIMENSION_BUDGET != 0
             // Reuse at most one adjacent light query where both the density
             // and spatial displacement are small. Never cross an empty gap.
             if(tap==lastLightTap+1 && abs(density-previousDensity)<0.025 &&
-               length(rayStep)<1.8 && start>80.0) {
+               rayStepLength<1.8 && start>80.0) {
                 light=previousLight;
             } else {
                 light=exp(-cloudSolarOpticalDepth(point+sun*6.0,detail));
@@ -173,10 +191,11 @@ vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistanc
 #else
             light=exp(-cloudSolarOpticalDepth(point+sun*6.0,detail));
 #endif
-            vec3 dayCloud=vec3(0.41,0.48,0.58)+tint*light*0.58;
+            }
+            vec3 dayCloud=cloudAmbient+solarTint*light;
             radiance=mix(radiance,dayCloud,day);
         }
-        radiance *= 1.0 - rainStrength * 0.28;
+        radiance *= weatherAttenuation;
         scattering += radiance * transmission * opacity;
         transmission *= 1.0 - opacity;
         if (transmission < 0.015) {
@@ -187,18 +206,22 @@ vec4 cloudVolumeTransfer(vec3 origin, vec3 direction, vec3 sun, float maxDistanc
     return vec4(scattering*coverage,mix(1.0,transmission,coverage));
 }
 
+vec4 cloudVolumeTransfer(vec3 origin,vec3 direction,vec3 sun,float maxDistance){
+    return cloudVolumeTransferBudget(origin,direction,sun,maxDistance,1.0);
+}
 vec3 applyCloudVolume(vec3 scene,vec3 origin,vec3 direction,vec3 sun,float maxDistance) {
     vec4 transfer=cloudVolumeTransfer(origin,direction,sun,maxDistance);
     return scene*transfer.a+transfer.rgb;
 }
 
-vec3 applyLightShafts(vec3 scene, vec3 origin, vec3 direction, vec3 sun, float maxDistance) {
+vec3 applyLightShaftsBudget(vec3 scene,vec3 origin,vec3 direction,vec3 sun,float maxDistance,float fallbackRate) {
     if (!hasSkylight) {
         return scene;
     }
     float day = smoothstep(0.0, 0.2, sun.y) * (1.0 - rainStrength);
     float cosine = max(dot(direction, sun), 0.0);
-    float phase = 0.025 + 0.975 * pow(cosine, 6.0);
+    float cosine2=cosine*cosine;
+    float phase = 0.025 + 0.975 * cosine2*cosine2*cosine2;
     if (day <= 0.0 || maxDistance <= 0.001 || phase * day < 0.008) {
         return scene;
     }
@@ -213,6 +236,18 @@ vec3 applyLightShafts(vec3 scene, vec3 origin, vec3 direction, vec3 sun, float m
     // user's cap still has spare comparisons.
     extraSamples=max(0,SHAFT_STEPS-steps);
 #endif
+#if MULTIRATE_VOLUME > 0 && LW_DIMENSION_BUDGET != 0
+    // Weak forward-scattering term: reduce quadrature while still sampling
+    // current shadows. Strong shafts and near occluders remain unchanged.
+    if(span>18.0 && phase*day<0.055){
+        steps=max(min(2,SHAFT_STEPS),steps-(MULTIRATE_VOLUME==2?2:1));
+        extraSamples=0;
+    }
+#endif
+    if(fallbackRate<1.0 && span>=12.0 && phase*day<0.12){
+        steps=min(steps,max(min(2,SHAFT_STEPS),int(ceil(float(steps)*fallbackRate))));
+        extraSamples=0;
+    }
     float stepSize=span/float(steps);
     float density=0.0;
     vec3 rayStep=direction*stepSize;
@@ -255,3 +290,5 @@ vec3 applyLightShafts(vec3 scene, vec3 origin, vec3 direction, vec3 sun, float m
     }
     return scene + celestialIrradiance(sun) * (density * stepSize * phase * day * (0.008 / 3.1));
 }
+
+vec3 applyLightShafts(vec3 scene,vec3 origin,vec3 direction,vec3 sun,float maxDistance){return applyLightShaftsBudget(scene,origin,direction,sun,maxDistance,1.0);}

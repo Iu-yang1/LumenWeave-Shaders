@@ -1,12 +1,31 @@
 
 #include "/lib/quality.glsl"
+#if LW_DEFERRED_DIAGNOSTIC == 1
+#undef SCREEN_AO
+#elif LW_DEFERRED_DIAGNOSTIC == 2
+#define LW_DIAGNOSTIC_NO_SHADOW
+#elif LW_DEFERRED_DIAGNOSTIC == 3
+#define LW_DIAGNOSTIC_NO_VOXEL_DIRECT
+#elif LW_DEFERRED_DIAGNOSTIC == 4
+#undef SCREEN_GI
+#elif LW_DEFERRED_DIAGNOSTIC == 5
+#undef VOXEL_GI
+#elif LW_DEFERRED_DIAGNOSTIC == 6
+#undef WET_SURFACES
+#elif LW_DEFERRED_DIAGNOSTIC == 7
+#define LW_DIAGNOSTIC_NO_ENVIRONMENT
+#endif
+#if FRAME_LIGHTING_REUSE == 1
+#define LW_FRAME_LIGHTING_FRAGMENT
+#endif
+#include "/lib/coordinates/raster_grid.glsl"
 
 uniform sampler2D colortex0;
 in vec2 texCoord;
 layout(location = 0) out vec4 outputColor;
 
 #ifdef SCREEN_GI_HISTORY
-#if defined(SCREEN_GI) && defined(DEFERRED_LIGHTING)
+#if defined(SCREEN_GI) && defined(DEFERRED_LIGHTING) && !defined(LW_HALF_GI_HISTORY)
 #define LW_SCREEN_GI_HISTORY_ACTIVE
 #endif
 #endif
@@ -31,7 +50,7 @@ layout(location = 5) out vec4 specularEnvironment;
 /* RENDERTARGETS: 0,6,7,8 */
 #endif
 /*
-const int colortex8Format = RGBA16F;
+const int colortex8Format = R11F_G11F_B10F;
 */
 #else
 /* RENDERTARGETS: 0,6,7 */
@@ -47,7 +66,7 @@ layout(location = 3) out vec4 specularEnvironment;
 /* RENDERTARGETS: 0,8 */
 #endif
 /*
-const int colortex8Format = RGBA16F;
+const int colortex8Format = R11F_G11F_B10F;
 */
 #else
 /* RENDERTARGETS: 0 */
@@ -84,10 +103,13 @@ uniform sampler2D dhDepthTex0;
 #endif
 #if defined(LW_DIMENSION_END) || defined(LW_DIMENSION_NETHER)
 vec4 dimensionBackground(vec2 uv) {
+#ifdef LW_GEOMETRY_TAAU
+    uv=unjitteredUv(uv,true);
+#endif
     vec3 direction=normalize(worldDirection((gbufferProjectionInverse*vec4(uv*2.0-1.0,1.0,1.0)).xyz));
     vec3 color=skyRadiance(direction,vec3(0,1,0));
 #ifdef LW_DIMENSION_END
-    color+=endSkyDetail(direction,96.0/max(float(textureSize(depthtex0,0).y),1.0));
+    color+=endSkyDetail(direction,96.0/max(float(lwRasterSize(depthtex0).y),1.0));
 #endif
     if(isEyeInWater!=0 && isEyeInWater!=1) color=decodeSrgb(fogColor);
     return vec4(color,1.0);
@@ -165,7 +187,11 @@ uniform mat4 gbufferProjection;
 #endif
 
 void writeScene(vec4 scene) {
+#if LW_DEFERRED_DIAGNOSTIC == 10
+    outputColor = vec4(0.0);
+#else
     outputColor = scene;
+#endif
 #ifdef ADVANCED_WATER
     opaqueScene = scene;
 #endif
@@ -179,6 +205,10 @@ void main() {
 #ifdef LW_SCREEN_GI_HISTORY_ACTIVE
     skyBounceHistory = vec4(0.0);
     bounceNormalHistory = vec4(0.0);
+    if(all(equal(pixel,ivec2(0))))
+        bounceNormalHistory=giHistoryHeader(lwRasterSize(depthtex0));
+    if(all(equal(pixel,ivec2(1,0))))
+        bounceNormalHistory=giHistoryClock(lwRasterSize(depthtex0));
 #endif
 #ifdef LW_MATERIAL_SSR_ACTIVE
     specularMetadata = vec4(0.0);
@@ -242,6 +272,7 @@ void main() {
 #ifdef MC_TEXTURE_FORMAT_LAB_PBR_1_3
     material = labMaterial(material, scene.rgb, materialDepth.z, materialDepth.w);
 #endif
+    float materialVisibility=material.occlusion;
 #ifdef SCREEN_AO
     vec3 normalInView = transpose(mat3(gbufferModelViewInverse)) * normal;
     // In dense fog the AO contrast is already attenuated; keep full near detail.
@@ -252,21 +283,46 @@ void main() {
         float ao=groundTruthOcclusion(texCoord,viewPosition,normalInView);
         #endif
         material.occlusion*=mix(1.0,mix(0.23,1.0,ao),smoothstep(0.035,0.12,visibleWeight));
+#if LW_DEFERRED_DIAGNOSTIC == 9
+        writeScene(vec4(vec3(ao),1.0));
+        return;
+#endif
     }
 #endif
     vec3 sun = sunDirection();
+#if SURFACE_REUSE == 1
+    PreparedSurface prepared=prepareSurface(scene.rgb,material,normal,geometry.zw,viewPosition);
+#endif
 #ifdef LW_MATERIAL_SSR_ACTIVE
+#if SURFACE_REUSE == 1
+    vec3 lit = preparedSurfaceRadiance(prepared,eyeDirection,sun,geometry.zw,viewPosition,specularMetadata,specularEnvironment);
+#else
     vec3 lit = surfaceRadiance(scene.rgb, material, normal, eyeDirection, sun, geometry.zw, viewPosition, specularMetadata, specularEnvironment);
+#endif
     // Fade both terms of the SSR replacement, not just reflected radiance.
     float reflectionFade=smoothstep(0.025,0.10,visibleWeight);
     specularMetadata.rgb*=reflectionFade;
     specularEnvironment.rgb*=reflectionFade;
 #else
+#if SURFACE_REUSE == 1
+    vec4 unusedMetadata,unusedEnvironment;
+    vec3 lit = preparedSurfaceRadiance(prepared,eyeDirection,sun,geometry.zw,viewPosition,unusedMetadata,unusedEnvironment);
+#else
     vec3 lit = surfaceRadiance(scene.rgb, material, normal, eyeDirection, sun, geometry.zw, viewPosition);
+#endif
 #endif
 #if defined(SCREEN_GI) || defined(LW_VOXEL_DIFFUSE_ACTIVE)
     if(visibleWeight>0.025) {
-    vec3 diffuse = scene.rgb * (1.0 - material.metallic) * (1.0 - material.f0);
+#if SURFACE_REUSE == 1
+    vec3 diffuse = prepared.albedo * (1.0 - prepared.material.metallic) * (1.0 - prepared.material.f0) * materialVisibility;
+#else
+    vec3 bounceAlbedo=scene.rgb;
+#ifdef WET_SURFACES
+    wetSurface(bounceAlbedo,material,normal,geometry.zw,viewPosition);
+#endif
+    vec3 diffuse = bounceAlbedo * (1.0 - material.metallic) * (1.0 - material.f0) * materialVisibility;
+#endif
+    if(any(greaterThan(diffuse,vec3(0.0)))) {
     vec3 bounce = vec3(0.0);
 #ifdef LW_VOXEL_DIFFUSE_ACTIVE
     vec3 position = (gbufferModelViewInverse * vec4(viewPosition, 1.0)).xyz;
@@ -274,16 +330,22 @@ void main() {
 #endif
 #ifdef SCREEN_GI
 #ifdef SCREEN_GI_SPATIAL
-    ScreenBounce screenBounce = spatialScreenBounce(viewPosition, normal, sun, texCoord);
+    ScreenBounce screenBounce = spatialScreenBounce(viewPosition, normal, geometry.xy, sun, texCoord);
+#if LW_DEFERRED_DIAGNOSTIC == 10
+    writeScene(vec4(0.0));
+    outputColor=lwGiReconstructionState;
+    return;
+#endif
 #else
     ScreenBounce screenBounce = screenDiffuseBounce(viewPosition, normal, sun);
 #endif
     bounce = screenBounce.sky;
 #ifdef LW_SCREEN_GI_HISTORY_ACTIVE
     if (-viewPosition.z < 30.0) {
-        bounce = temporalScreenBounce(bounce, viewPosition, normal, texCoord);
+        bounce = temporalScreenBounce(bounce, viewPosition, normal, geometry.xy, texCoord);
         skyBounceHistory = vec4(bounce, -viewPosition.z);
-        bounceNormalHistory = vec4(geometry.xy, vec2(textureSize(depthtex0, 0)));
+        if(giHistorySurfacePixel(pixel))
+            bounceNormalHistory = vec4(geometry.xy, vec2(lwRasterSize(depthtex0)));
     }
 #endif
 #ifdef LW_VOXEL_DIFFUSE_ACTIVE
@@ -295,8 +357,13 @@ void main() {
 #endif
     lit += diffuse * bounce * smoothstep(0.025,0.10,visibleWeight);
     }
+    }
 #endif
+#if LW_DEFERRED_DIAGNOSTIC == 8
+    writeScene(vec4(lit,scene.a));
+#else
     writeScene(vec4(applySceneFog(lit, viewPosition), scene.a));
+#endif
 #ifdef ADVANCED_WATER
     opaqueScene = vec4(lit, scene.a);
 #endif
@@ -305,7 +372,7 @@ void main() {
 #else
 
 void main() {
-    outputColor = texture(colortex0, texCoord);
+    outputColor = lwRasterTexture(colortex0, texCoord);
 #if defined(LW_DIMENSION_END) || defined(LW_DIMENSION_NETHER)
     if(dimensionBackgroundPixel(texCoord,depthAtUv(depthtex0,texCoord)))
         outputColor=dimensionBackground(texCoord);

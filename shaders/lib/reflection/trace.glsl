@@ -18,13 +18,7 @@ bool insideScreen(vec2 uv) {
 }
 
 vec2 reflectionProjectedUv(vec3 ray,mat4 projection,out float rayDepth) {
-    vec4 clip=projection*vec4(ray,1.0);
-    rayDepth=clip.z/clip.w*0.5+0.5;
-    vec2 uv=clip.xy/clip.w*0.5+0.5;
-#ifdef LW_TAA_ACTIVE
-    uv+=jitterOffset(frameCounter);
-#endif
-    return uv;
+    return lwProjectedRayUv(ray,projection,rayDepth);
 }
 
 vec2 reflectionProjectedUv(vec3 ray,mat4 projection) {
@@ -76,9 +70,8 @@ bool reflectionRayDepth(vec3 ray,out vec2 uv,out float delta,out int kind) {
     return true;
 }
 
-vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,out float hitTravel,out int hitKind) {
+vec4 traceScreenReflectionBudget(vec3 origin,vec3 direction,int steps,float maxTravel,int refineBudget,out vec2 hitUv,out float hitTravel,out int hitKind) {
     float travel=0.30;
-    float maxTravel=steps<=8 ? 12.0 : 48.0;
 #if defined(LW_HIZ_ACTIVE) && HIZ_MODE == 2
     ivec2 candidate;float candidateTravel,candidateDelta;
 #ifdef DISTANT_HORIZONS
@@ -98,7 +91,7 @@ vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,o
             float confidence=smoothstep(0.0,0.08,min(edge.x,edge.y))
                 *(1.0-smoothstep(18.0,48.0,hitTravel))
                 *(1.0-smoothstep(thickness*0.65,thickness,candidateDelta));
-            return vec4(texture(colortex8,hitUv).rgb,confidence);
+            return vec4(lwRasterTexture(colortex8,hitUv).rgb,confidence);
         }
     } else if(status==0) {
         hitUv=vec2(0);hitTravel=0.0;hitKind=0;
@@ -118,7 +111,7 @@ vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,o
         vec3 endRay=origin+direction*last;
         if(endRay.z< -0.12 && hizRejectInterval(
             gbufferProjection*vec4(origin+direction*travel,1.0),
-            gbufferProjection*vec4(endRay,1.0),textureSize(LW_REFLECTION_DEPTH,0),
+            gbufferProjection*vec4(endRay,1.0),lwRasterSize(LW_REFLECTION_DEPTH),
 #ifdef DISTANT_HORIZONS
             true
 #else
@@ -138,7 +131,7 @@ vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,o
         if(!reflectionRayDepth(ray,uv,delta,kind)) break;
         if(previousFront && delta>=0.0 && kind!=0) {
             float lo=previousTravel,hi=travel;
-            for(int refine=0;refine<5;++refine) {
+            for(int refine=0;refine<refineBudget;++refine) {
                 float mid=(lo+hi)*0.5;
                 vec2 midUv;float midDelta;int midKind;
                 if(!reflectionRayDepth(origin+direction*mid,midUv,midDelta,midKind) || midDelta<0.0 || midKind==0) {
@@ -154,13 +147,17 @@ vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,o
                 confidence*=1.0-smoothstep(18.0,48.0,hi);
                 confidence*=1.0-smoothstep(thickness*0.65,thickness,delta);
                 hitUv=uv;hitTravel=hi;hitKind=kind;
-                return vec4(texture(colortex8,uv).rgb,confidence);
+                return vec4(lwRasterTexture(colortex8,uv).rgb,confidence);
             }
         }
         previousFront=delta<0.0;previousTravel=travel;
         travel=(travel+1.0)*stepRatio-1.0;
     }
     return vec4(0.0);
+}
+
+vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps,out vec2 hitUv,out float hitTravel,out int hitKind){
+    return traceScreenReflectionBudget(origin,direction,steps,steps<=8?12.0:48.0,5,hitUv,hitTravel,hitKind);
 }
 
 vec4 traceScreenReflection(vec3 origin,vec3 direction,int steps) {
