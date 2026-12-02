@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "io.lumenweave.renderer.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "SodiumSectionMixin",
+    "ClientTickMixin",
+    "IrisPipelineMixin",
+    "ClientChunkCacheMixin",
+    "ClientChunkDropMixin",
+    "LevelChunkMixin",
+    "IrisShadowCullMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
